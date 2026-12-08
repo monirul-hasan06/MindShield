@@ -23,6 +23,7 @@ from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
+from src.gui.window_effects import style_title_bar
 from src.gui.themed_controls import themed_button, themed_option_menu
 from src.gui.user_text import (
     get_next_greeting_change,
@@ -50,7 +51,9 @@ class OnboardingMixin:
         dialog.geometry("600x460")
         dialog.minsize(520, 400)
         dialog.resizable(True, True)
+        dialog.configure(fg_color=COLORS["card_background"])
         dialog.transient(self)
+        dialog.after(50, lambda: style_title_bar(dialog))
         dialog.protocol("WM_DELETE_WINDOW", self._finish_onboarding)
         self._onboarding_content = SwipeScrollableFrame(
             dialog,

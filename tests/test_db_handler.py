@@ -444,6 +444,70 @@ class DatabaseHandlerSettingsTests(unittest.TestCase):
 
             self.assertEqual(database.get_setting("user_name"), "Monirul")
 
+    def test_weekly_series_has_seven_days_and_empty_days_are_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            database.log_session(25, "Study")
+
+            logs = database.get_weekly_logs()
+            today = date.today().isoformat()
+
+            self.assertEqual(len(logs), 7)
+            self.assertTrue(all(total == 0 for day, total in logs if day != today))
+            self.assertGreater(dict(logs)[today], 0)
+
+    def test_focus_presets_save_rename_and_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            profile_id = database.save_work_zone_profile(
+                "Study",
+                [("title", "Notes", True)],
+            )
+
+            saved = database.save_focus_preset("Deep work", 50, 20, profile_id)
+            self.assertEqual(saved.name, "Deep work")
+            self.assertEqual(saved.work_interval_minutes, 50)
+            self.assertEqual(saved.break_duration_seconds, 20)
+            self.assertEqual(saved.work_zone_profile_id, profile_id)
+
+            renamed = database.save_focus_preset(
+                "Reading",
+                25,
+                15,
+                None,
+                saved.id,
+            )
+            listed = database.list_focus_presets()
+            self.assertEqual([preset.name for preset in listed], ["Reading"])
+            self.assertEqual(renamed.work_zone_profile_id, None)
+
+            with self.assertRaises(ValueError):
+                database.save_focus_preset("  ", 20, 20)
+            with self.assertRaises(ValueError):
+                database.save_focus_preset("reading", 20, 20)
+            with self.assertRaises(ValueError):
+                database.save_focus_preset("Too long", 241, 20)
+
+            database.delete_work_zone_profile(profile_id)
+            self.assertIsNone(database.list_focus_presets()[0].work_zone_profile_id)
+
+            database.delete_focus_preset(saved.id)
+            self.assertEqual(database.list_focus_presets(), [])
+            with self.assertRaises(ValueError):
+                database.delete_focus_preset(saved.id)
+
+    def test_break_history_separates_completed_and_ended_early(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            early_id = database.log_scheduled_break_start(20, "Study")
+            finished_id = database.log_scheduled_break_start(20, "Study")
+            database.complete_scheduled_break(finished_id)
+
+            self.assertEqual(database.get_monthly_break_compliance(), (1, 2))
+            records = {record.id: record for record in database.list_monthly_breaks()}
+            self.assertFalse(records[early_id].completed)
+            self.assertTrue(records[finished_id].completed)
+
 
 if __name__ == "__main__":
     unittest.main()

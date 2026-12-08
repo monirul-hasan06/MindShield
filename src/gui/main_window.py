@@ -28,7 +28,10 @@ from src.gui.onboarding_view import OnboardingMixin
 from src.gui.overlay_window import OverlayWindow
 from src.gui.session_controller import SessionControllerMixin
 from src.gui.settings_view import SettingsMixin
-from src.gui.theme import COLORS, TEXT_SIZE_SCALING
+from src.gui.swipe_scroll_frame import SwipeScrollableFrame
+from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING, install_glass_theme
+from src.gui.themed_controls import glass_frame, themed_option_menu
+from src.gui.window_effects import apply_glass_material
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -38,6 +41,42 @@ from src.gui.user_text import (
 from src.gui.work_zone_editor import WorkZoneEditorMixin
 
 logger = logging.getLogger(__name__)
+
+
+class _SectionNav:
+    """Shows one named page and keeps the sidebar selection in sync."""
+
+    def __init__(
+        self,
+        pages: dict[str, ctk.CTkFrame],
+        buttons: dict[str, ctk.CTkButton],
+    ) -> None:
+        self._pages = pages
+        self._buttons = buttons
+        self._current = ""
+
+    def get(self) -> str:
+        return self._current
+
+    def set(self, name: str) -> None:
+        page = self._pages.get(name)
+        if page is None:
+            return
+        page.tkraise()
+        self._current = name
+        for key, button in self._buttons.items():
+            selected = key == name
+            button.configure(
+                fg_color=COLORS["nav_selected"] if selected else "transparent",
+                text_color=(
+                    COLORS["nav_selected_text"] if selected else COLORS["sidebar_text"]
+                ),
+                hover_color=(
+                    COLORS["nav_selected_hover"]
+                    if selected
+                    else COLORS["sidebar_hover"]
+                ),
+            )
 
 
 class MainWindow(
@@ -79,12 +118,13 @@ class MainWindow(
         window_tracker: WindowTracker | None = None,
         start_tray: bool = True,
     ) -> None:
+        install_glass_theme()
         ctk.set_appearance_mode("dark")
         super().__init__(fg_color=COLORS["app_background"])
 
         self.title("MindShield")
-        self.geometry("1024x760")
-        self.minsize(820, 640)
+        self.geometry("1180x800")
+        self.minsize(980, 680)
         resource_root = Path(
             getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])
         )
@@ -243,42 +283,184 @@ class MainWindow(
 
     def _build_interface(self) -> None:
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=28, pady=(24, 10))
-        ctk.CTkLabel(
-            header,
-            text="MindShield",
-            font=ctk.CTkFont(size=28, weight="bold"),
-            text_color=COLORS["text_primary"],
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            header,
-            text="Protect your focus. Make space to recharge.",
-            font=ctk.CTkFont(size=13),
-            text_color=COLORS["text_muted"],
-        ).pack(anchor="w", pady=(2, 0))
+        shell = glass_frame(self, fg_color=COLORS["shell"], corner_radius=28)
+        shell.grid(row=0, column=0, sticky="nsew", padx=16, pady=16)
+        shell.grid_columnconfigure(0, minsize=188, weight=0)
+        shell.grid_columnconfigure(1, weight=1)
+        shell.grid_rowconfigure(0, weight=1)
 
-        self.tabs = ctk.CTkTabview(
-            self,
-            fg_color=COLORS["tab_background"],
-            segmented_button_fg_color=COLORS["segment_background"],
-            segmented_button_selected_color=COLORS["segment_selected"],
-            segmented_button_selected_hover_color=COLORS["segment_selected_hover"],
-            segmented_button_unselected_color=COLORS["segment_background"],
-            segmented_button_unselected_hover_color=COLORS["control_hover"],
-            text_color=COLORS["text_primary"],
-            text_color_disabled=COLORS["text_primary"],
+        sidebar = ctk.CTkFrame(
+            shell,
+            fg_color=COLORS["sidebar"],
+            corner_radius=24,
         )
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=24, pady=(8, 24))
-        self.dashboard_tab = self.tabs.add("Dashboard")
-        self.analytics_tab = self.tabs.add("Profile & Analytics")
-        self.settings_tab = self.tabs.add("Settings")
+        sidebar.grid(row=0, column=0, sticky="nsew", padx=(12, 6), pady=12)
+        sidebar.grid_columnconfigure(0, weight=1)
+        sidebar.grid_rowconfigure(2, weight=1)
+
+        mark = ctk.CTkFrame(
+            sidebar,
+            width=52,
+            height=52,
+            corner_radius=16,
+            fg_color=COLORS["nav_selected"],
+        )
+        mark.grid(row=0, column=0, pady=(18, 6))
+        mark.grid_propagate(False)
+        ctk.CTkLabel(
+            mark,
+            text="MS",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color=COLORS["nav_selected_text"],
+        ).place(relx=0.5, rely=0.5, anchor="center")
+        ctk.CTkLabel(
+            sidebar,
+            text="MindShield",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color=COLORS["sidebar_text"],
+        ).grid(row=1, column=0, pady=(0, 16))
+
+        nav_names = (
+            ("Dashboard", "Overview"),
+            ("Profile & Analytics", "Analytics"),
+            ("Settings", "Settings"),
+        )
+        nav_buttons: dict[str, ctk.CTkButton] = {}
+        nav_holder = ctk.CTkFrame(sidebar, fg_color="transparent")
+        nav_holder.grid(row=2, column=0, sticky="new", padx=10)
+        for name, label in nav_names:
+            button = ctk.CTkButton(
+                nav_holder,
+                text=label,
+                anchor="w",
+                height=42,
+                corner_radius=14,
+                font=ctk.CTkFont(size=14, weight="bold"),
+                fg_color="transparent",
+                hover_color=COLORS["sidebar_hover"],
+                text_color=COLORS["sidebar_text"],
+                command=lambda page=name: self.tabs.set(page),
+            )
+            button.pack(fill="x", pady=4)
+            nav_buttons[name] = button
+
+        appearance = ctk.CTkFrame(sidebar, fg_color="transparent")
+        appearance.grid(row=3, column=0, sticky="sew", padx=12, pady=(8, 16))
+        ctk.CTkLabel(
+            appearance,
+            text="Light / Dark",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=COLORS["sidebar_text"],
+        ).pack(anchor="w", pady=(0, 6))
+        self.dashboard_appearance_menu = themed_option_menu(
+            appearance,
+            values=list(APPEARANCE_MODES),
+            command=self._save_appearance_mode,
+            width=150,
+            fg_color=COLORS["nav_selected"],
+            button_color=COLORS["nav_selected_hover"],
+            button_hover_color=COLORS["hero_border"],
+            text_color=COLORS["nav_selected_text"],
+        )
+        self.dashboard_appearance_menu.set(self._appearance_label())
+        self.dashboard_appearance_menu.pack(fill="x")
+
+        content = ctk.CTkFrame(shell, fg_color="transparent")
+        content.grid(row=0, column=1, sticky="nsew", padx=(6, 12), pady=12)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_rowconfigure(0, weight=1)
+        pages: dict[str, ctk.CTkFrame] = {}
+        for name, _label in nav_names:
+            page = ctk.CTkFrame(content, fg_color="transparent")
+            page.grid(row=0, column=0, sticky="nsew")
+            pages[name] = page
+        self.dashboard_tab = pages["Dashboard"]
+        self.analytics_tab = pages["Profile & Analytics"]
+        self.settings_tab = pages["Settings"]
+        self.tabs = _SectionNav(pages, nav_buttons)
+        self.tabs.set("Dashboard")
+        original_set = self.tabs.set
+
+        def _show_section(name: str) -> None:
+            original_set(name)
+            if name == "Dashboard":
+                self._refresh_overview()
+
+        self.tabs.set = _show_section
 
         self._build_dashboard()
         self._build_analytics()
         self._build_settings()
+        self._apply_glass_material()
+        self.after(80, self._apply_glass_material)
+
+    def _apply_glass_material(self) -> None:
+        """Refresh the acrylic backdrop after the window or theme is ready."""
+        if self._closing:
+            return
+        apply_glass_material(self)
+        # Tab pages keep a concrete fill, so they do not follow the backdrop
+        # color on their own. Redraw them or light mode stays black.
+        draw_tabs = getattr(self.tabs, "_draw", None)
+        if callable(draw_tabs):
+            try:
+                draw_tabs()
+            except tk.TclError:
+                logger.debug("Could not redraw the tab surface", exc_info=True)
+        self._sync_glass_backgrounds(self)
+        self._redraw_glass_surfaces(self)
+
+    def _sync_glass_backgrounds(self, widget: tk.Misc) -> None:
+        """Push the current backdrop color into transparent scroll areas."""
+        if isinstance(widget, SwipeScrollableFrame):
+            parent_frame = widget._parent_frame
+            source = (
+                parent_frame.cget("bg_color")
+                if parent_frame.cget("fg_color") == "transparent"
+                else parent_frame.cget("fg_color")
+            )
+            color = parent_frame._apply_appearance_mode(source)
+            widget._parent_canvas.configure(bg=color)
+            tk.Frame.configure(widget, bg=color)
+        if isinstance(widget, ctk.CTkBaseClass):
+            try:
+                foreground = widget.cget("fg_color")
+            except (tk.TclError, ValueError):
+                foreground = None
+            if foreground == "transparent":
+                master_color = self._master_surface_color(widget.master)
+                if master_color is not None:
+                    widget.configure(bg_color=master_color)
+        for child in widget.winfo_children():
+            self._sync_glass_backgrounds(child)
+
+    @staticmethod
+    def _master_surface_color(master: tk.Misc) -> str | None:
+        if isinstance(master, ctk.CTkBaseClass):
+            foreground = master.cget("fg_color")
+            source = foreground if foreground != "transparent" else master.cget("bg_color")
+            if source == "transparent":
+                return None
+            return master._apply_appearance_mode(source)
+        try:
+            color = tk.Misc.cget(master, "bg")
+        except (tk.TclError, ValueError):
+            return None
+        if isinstance(color, str) and color not in ("transparent", "systemTransparent"):
+            return color
+        return None
+
+    def _redraw_glass_surfaces(self, widget: tk.Misc) -> None:
+        draw = getattr(widget, "_draw", None)
+        if callable(draw):
+            try:
+                draw()
+            except tk.TclError:
+                return
+        for child in widget.winfo_children():
+            self._redraw_glass_surfaces(child)
 
     def destroy(self) -> None:
         """Stop background workers and owned windows before closing the app."""

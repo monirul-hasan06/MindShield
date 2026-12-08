@@ -23,7 +23,7 @@ from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import themed_button, themed_option_menu
+from src.gui.themed_controls import glass_frame, themed_button, themed_option_menu
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -69,6 +69,39 @@ class AnalyticsMixin:
                 "No sessions match these filters.",
             )
         self.session_history_text.configure(state="disabled")
+
+    def _refresh_break_history(self) -> None:
+        try:
+            records = self.database.list_monthly_breaks()
+        except sqlite3.Error as error:
+            self.status_label.configure(text=f"Could not load break history: {error}")
+            return
+
+        self.break_history_text.configure(state="normal")
+        self.break_history_text.delete("1.0", "end")
+        if records:
+            self.break_history_text.insert(
+                "end",
+                "Date        Start      Length     Status        Work zone\n"
+                "------------------------------------------------------------\n",
+            )
+            for record in records:
+                if record.completed:
+                    status = "Completed"
+                elif record.id == self._scheduled_break_id:
+                    status = "In progress"
+                else:
+                    status = "Ended early"
+                started = record.started_at[11:16] if len(record.started_at) >= 16 else record.started_at
+                self.break_history_text.insert(
+                    "end",
+                    f"{record.date:<12}{started:<11}"
+                    f"{self._format_tracked_duration(record.duration_seconds):<11}"
+                    f"{status:<14}{record.work_zone}\n",
+                )
+        else:
+            self.break_history_text.insert("end", "No breaks recorded this month.")
+        self.break_history_text.configure(state="disabled")
 
 
     def _productivity_summary_dates(self) -> tuple[date | None, date | None]:
@@ -152,8 +185,12 @@ class AnalyticsMixin:
         )
         if total_breaks:
             compliance = round(completed_breaks / total_breaks * 100)
+            ended_early = total_breaks - completed_breaks
             self.break_compliance_label.configure(
-                text=f"{compliance}% ({completed_breaks}/{total_breaks})"
+                text=(
+                    f"{compliance}% · {completed_breaks} completed · "
+                    f"{ended_early} ended early"
+                )
             )
         else:
             self.break_compliance_label.configure(text="No breaks yet")
@@ -167,7 +204,9 @@ class AnalyticsMixin:
             )
         )
         self._refresh_session_history()
+        self._refresh_break_history()
         self._refresh_productivity_profile()
+        self._refresh_overview()
 
 
     @staticmethod
@@ -267,7 +306,7 @@ class AnalyticsMixin:
         row: int,
         column: int,
     ) -> ctk.CTkLabel:
-        card = ctk.CTkFrame(parent, fg_color=COLORS["card_background"], corner_radius=16)
+        card = glass_frame(parent)
         card.grid(row=row, column=column, sticky="ew", padx=24, pady=24)
         ctk.CTkLabel(
             card,
@@ -304,7 +343,7 @@ class AnalyticsMixin:
             tab, "CURRENT STREAK", "0 days", 0, 1
         )
 
-        daily_goal_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        daily_goal_card = glass_frame(tab)
         daily_goal_card.grid(
             row=1, column=0, columnspan=2, sticky="ew", padx=24, pady=(8, 16)
         )
@@ -333,10 +372,19 @@ class AnalyticsMixin:
             tab, "THIS MONTH'S FOCUS", "0 min", 2, 0
         )
         self.break_compliance_label = self._analytics_card(
-            tab, "SCHEDULED BREAKS THIS MONTH", "No breaks yet", 2, 1
+            tab,
+            "SCHEDULED BREAKS THIS MONTH",
+            "No breaks yet",
+            2,
+            1,
+        )
+        self.break_compliance_label.configure(
+            font=ctk.CTkFont(size=16, weight="bold"),
+            wraplength=240,
+            justify="left",
         )
 
-        weekly_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        weekly_card = glass_frame(tab)
         weekly_card.grid(
             row=3, column=0, columnspan=2, sticky="ew", padx=24, pady=(8, 16)
         )
@@ -361,7 +409,7 @@ class AnalyticsMixin:
         )
         self.weekly_summary_label.pack(anchor="e", padx=20, pady=(4, 18))
 
-        history_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        history_card = glass_frame(tab)
         history_card.grid(
             row=4, column=0, columnspan=2, sticky="ew", padx=24, pady=(8, 24)
         )
@@ -404,12 +452,35 @@ class AnalyticsMixin:
             history_card,
             height=180,
             fg_color=COLORS["app_background"],
+            border_width=1,
+            border_color=COLORS["glass_border"],
+            corner_radius=12,
             text_color=COLORS["text_secondary"],
             font=ctk.CTkFont(family="Consolas", size=12),
             wrap="word",
         )
         self.session_history_text.grid(
             row=2, column=0, columnspan=3, sticky="ew", padx=20, pady=8
+        )
+        ctk.CTkLabel(
+            history_card,
+            text="Break history this month",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=3, column=0, columnspan=3, sticky="w", padx=20, pady=(12, 4))
+        self.break_history_text = ctk.CTkTextbox(
+            history_card,
+            height=140,
+            fg_color=COLORS["app_background"],
+            border_width=1,
+            border_color=COLORS["glass_border"],
+            corner_radius=12,
+            text_color=COLORS["text_secondary"],
+            font=ctk.CTkFont(family="Consolas", size=12),
+            wrap="word",
+        )
+        self.break_history_text.grid(
+            row=4, column=0, columnspan=3, sticky="ew", padx=20, pady=8
         )
         themed_button(
             history_card,
@@ -418,14 +489,10 @@ class AnalyticsMixin:
             fg_color=COLORS["control"],
             hover_color=COLORS["control_hover"],
         ).grid(
-            row=3, column=0, columnspan=3, sticky="ew", padx=20, pady=(8, 18)
+            row=5, column=0, columnspan=3, sticky="ew", padx=20, pady=(8, 18)
         )
 
-        productivity_card = ctk.CTkFrame(
-            tab,
-            fg_color=COLORS["card_background"],
-            corner_radius=16,
-        )
+        productivity_card = glass_frame(tab)
         productivity_card.grid(
             row=5, column=0, columnspan=2, sticky="ew", padx=24, pady=(0, 24)
         )
@@ -481,11 +548,7 @@ class AnalyticsMixin:
             row=3, column=0, columnspan=2, sticky="w", padx=20, pady=(4, 18)
         )
 
-        reset_card = ctk.CTkFrame(
-            tab,
-            fg_color=COLORS["card_background"],
-            corner_radius=16,
-        )
+        reset_card = glass_frame(tab)
         reset_card.grid(
             row=6, column=0, columnspan=2, sticky="ew", padx=24, pady=(0, 24)
         )

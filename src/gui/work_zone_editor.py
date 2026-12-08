@@ -90,6 +90,7 @@ class WorkZoneEditorMixin:
         self.work_zone_selector.set(active_profile.name)
         self.work_zone_label.configure(text=f"Active Work Zone: {active_profile.name}")
         self._load_profile_editor(active_profile)
+        self._refresh_overview()
         self.status_label.configure(text="Work-zone profile deleted.")
 
 
@@ -150,6 +151,7 @@ class WorkZoneEditorMixin:
         self.work_zone_selector.set(active_profile.name)
         self.work_zone_label.configure(text=f"Active Work Zone: {active_profile.name}")
         self._load_profile_editor(active_profile)
+        self._refresh_overview()
         self.status_label.configure(text=f"Profile saved and activated: {name}.")
 
 
@@ -180,6 +182,7 @@ class WorkZoneEditorMixin:
         )
         self.work_zone_label.configure(text=f"Active Work Zone: {active_profile.name}")
         self._load_profile_editor(active_profile)
+        self._refresh_overview()
         self.status_label.configure(text=f"Active profile: {active_profile.name}.")
 
 

@@ -74,6 +74,30 @@ class ProductivitySummary:
     break_seconds: int
 
 
+@dataclass(frozen=True)
+class BreakRecord:
+    """A timed break row, including whether it finished or ended early."""
+
+    id: int
+    date: str
+    started_at: str
+    duration_seconds: int
+    work_zone: str
+    completed: bool
+    break_type: str
+
+
+@dataclass(frozen=True)
+class FocusPreset:
+    """A named focus interval, eye-care break, and optional work-zone profile."""
+
+    id: int
+    name: str
+    work_interval_minutes: int
+    break_duration_seconds: int
+    work_zone_profile_id: int | None
+
+
 class DatabaseHandler:
     """Create and access MindShield's per-user encrypted SQLCipher database."""
 
@@ -84,7 +108,7 @@ class DatabaseHandler:
         {"title", "process", "path", "accessible"}
     )
     MATCH_MODES = frozenset({"contains", "token"})
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 4
     MAX_BACKUP_DATABASE_BYTES = 512 * 1024 * 1024
     EFFECTIVE_WORK_SECONDS_SQL = (
         "CASE WHEN COALESCE(duration_seconds, 0) > 0 "
@@ -407,6 +431,9 @@ class DatabaseHandler:
             if version < 3:
                 self._migrate_to_v3(connection)
                 self._store_schema_version(connection, 3)
+            if version < 4:
+                self._migrate_to_v4(connection)
+                self._store_schema_version(connection, 4)
 
     @staticmethod
     def _current_schema_version(connection: sqlite3.Connection) -> int:
@@ -540,6 +567,22 @@ class DatabaseHandler:
             SET duration_seconds = COALESCE(duration_minutes, 0) * 60
             WHERE COALESCE(duration_seconds, 0) = 0
                 AND COALESCE(duration_minutes, 0) > 0
+            """
+        )
+
+    @staticmethod
+    def _migrate_to_v4(connection: sqlite3.Connection) -> None:
+        """Store named focus routines separately from activity history."""
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS focus_presets (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                work_interval_minutes INTEGER NOT NULL,
+                break_duration_seconds INTEGER NOT NULL,
+                work_zone_profile_id INTEGER
+                    REFERENCES work_zone_profiles(id) ON DELETE SET NULL
+            )
             """
         )
 
@@ -716,6 +759,189 @@ class DatabaseHandler:
                 (month_start, today),
             ).fetchone()
             return int(row[0]), int(row[1])
+
+    def list_monthly_breaks(self) -> list[BreakRecord]:
+        """Return this month's breaks, newest first, with completion state."""
+        month_start = date.today().replace(day=1).isoformat()
+        today = date.today().isoformat()
+        with closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                """
+                SELECT id, date, started_at, duration_seconds, work_zone,
+                    completed_at, break_type
+                FROM break_logs
+                WHERE date BETWEEN ? AND ?
+                ORDER BY started_at DESC, id DESC
+                """,
+                (month_start, today),
+            ).fetchall()
+        return [
+            BreakRecord(
+                id=int(row["id"]),
+                date=str(row["date"]),
+                started_at=str(row["started_at"]),
+                duration_seconds=int(row["duration_seconds"]),
+                work_zone=str(row["work_zone"]),
+                completed=row["completed_at"] is not None,
+                break_type=str(row["break_type"]),
+            )
+            for row in rows
+        ]
+
+    def list_focus_presets(self) -> list[FocusPreset]:
+        """Return saved focus routines in name order."""
+        with closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                """
+                SELECT id, name, work_interval_minutes, break_duration_seconds,
+                    work_zone_profile_id
+                FROM focus_presets
+                ORDER BY name COLLATE NOCASE, id
+                """
+            ).fetchall()
+        return [self._focus_preset_from_row(row) for row in rows]
+
+    def save_focus_preset(
+        self,
+        name: str,
+        work_interval_minutes: int,
+        break_duration_seconds: int,
+        work_zone_profile_id: int | None = None,
+        preset_id: int | None = None,
+    ) -> FocusPreset:
+        """Insert or update a named focus routine."""
+        cleaned_name = self._validate_preset_name(name)
+        self._validate_preset_intervals(work_interval_minutes, break_duration_seconds)
+        if work_zone_profile_id is not None and (
+            isinstance(work_zone_profile_id, bool)
+            or not isinstance(work_zone_profile_id, int)
+            or work_zone_profile_id <= 0
+        ):
+            raise ValueError("work_zone_profile_id must be a positive integer or None")
+        if preset_id is not None and (
+            isinstance(preset_id, bool)
+            or not isinstance(preset_id, int)
+            or preset_id <= 0
+        ):
+            raise ValueError("preset_id must be a positive integer or None")
+
+        with closing(self._connect()) as connection, connection:
+            if work_zone_profile_id is not None:
+                profile = connection.execute(
+                    "SELECT id FROM work_zone_profiles WHERE id = ?",
+                    (work_zone_profile_id,),
+                ).fetchone()
+                if profile is None:
+                    raise ValueError(
+                        f"Work-zone profile {work_zone_profile_id} does not exist"
+                    )
+            duplicate = connection.execute(
+                """
+                SELECT id FROM focus_presets
+                WHERE name = ? COLLATE NOCASE
+                    AND (? IS NULL OR id != ?)
+                """,
+                (cleaned_name, preset_id, preset_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise ValueError(f"A focus preset named {cleaned_name} already exists")
+            if preset_id is None:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO focus_presets
+                        (name, work_interval_minutes, break_duration_seconds,
+                         work_zone_profile_id)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        cleaned_name,
+                        work_interval_minutes,
+                        break_duration_seconds,
+                        work_zone_profile_id,
+                    ),
+                )
+                if cursor.lastrowid is None:
+                    raise RuntimeError("Could not save the focus preset")
+                saved_id = int(cursor.lastrowid)
+            else:
+                cursor = connection.execute(
+                    """
+                    UPDATE focus_presets
+                    SET name = ?, work_interval_minutes = ?,
+                        break_duration_seconds = ?, work_zone_profile_id = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        cleaned_name,
+                        work_interval_minutes,
+                        break_duration_seconds,
+                        work_zone_profile_id,
+                        preset_id,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(f"Focus preset {preset_id} does not exist")
+                saved_id = preset_id
+            row = connection.execute(
+                """
+                SELECT id, name, work_interval_minutes, break_duration_seconds,
+                    work_zone_profile_id
+                FROM focus_presets
+                WHERE id = ?
+                """,
+                (saved_id,),
+            ).fetchone()
+        return self._focus_preset_from_row(row)
+
+    def delete_focus_preset(self, preset_id: int) -> None:
+        """Remove one saved focus routine."""
+        if isinstance(preset_id, bool) or not isinstance(preset_id, int) or preset_id <= 0:
+            raise ValueError("preset_id must be a positive integer")
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                "DELETE FROM focus_presets WHERE id = ?",
+                (preset_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError(f"Focus preset {preset_id} does not exist")
+
+    @staticmethod
+    def _validate_preset_name(name: str) -> str:
+        if not isinstance(name, str):
+            raise TypeError("preset name must be text")
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValueError("preset name must not be empty")
+        return cleaned
+
+    @staticmethod
+    def _validate_preset_intervals(
+        work_interval_minutes: int,
+        break_duration_seconds: int,
+    ) -> None:
+        if (
+            isinstance(work_interval_minutes, bool)
+            or not isinstance(work_interval_minutes, int)
+            or not 1 <= work_interval_minutes <= 240
+        ):
+            raise ValueError("work_interval_minutes must be from 1 to 240")
+        if (
+            isinstance(break_duration_seconds, bool)
+            or not isinstance(break_duration_seconds, int)
+            or break_duration_seconds <= 0
+        ):
+            raise ValueError("break_duration_seconds must be a positive integer")
+
+    @staticmethod
+    def _focus_preset_from_row(row: sqlite3.Row) -> FocusPreset:
+        profile_id = row["work_zone_profile_id"]
+        return FocusPreset(
+            id=int(row["id"]),
+            name=str(row["name"]),
+            work_interval_minutes=int(row["work_interval_minutes"]),
+            break_duration_seconds=int(row["break_duration_seconds"]),
+            work_zone_profile_id=None if profile_id is None else int(profile_id),
+        )
 
     def get_monthly_total_minutes(self) -> int:
         """Return logged focus minutes from the start of this calendar month."""

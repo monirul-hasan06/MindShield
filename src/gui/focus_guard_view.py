@@ -81,6 +81,7 @@ class FocusGuardMixin:
             return
 
         self._focus_guard_enabled = enabled
+        self._refresh_overview()
         self.status_label.configure(
             text=(
                 "Focus guard enabled; pause or stop work to release it."

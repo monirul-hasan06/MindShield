@@ -22,8 +22,9 @@ from src.core.window_tracker import WindowTracker
 from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
+from src.gui.dashboard_view import NEW_PRESET_LABEL, PRESET_PROFILE_NONE
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import themed_button, themed_option_menu
+from src.gui.themed_controls import glass_frame, themed_button, themed_option_menu
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -230,6 +231,9 @@ class SettingsMixin:
         self.appearance_menu.set(label)
         self.dashboard_appearance_menu.set(label)
         ctk.set_appearance_mode(mode)
+        refresh_glass = getattr(self, "_apply_glass_material", None)
+        if refresh_glass is not None:
+            refresh_glass()
         self.status_label.configure(text=f"Appearance set to {label}.")
 
 
@@ -279,6 +283,7 @@ class SettingsMixin:
 
         self._suppress_distractions_enabled = enabled
         self.window_tracker.set_suppress_distractions(enabled)
+        self._refresh_overview()
         if enabled:
             self.status_label.configure(
                 text="Distraction suppression enabled. "
@@ -288,7 +293,7 @@ class SettingsMixin:
             self.status_label.configure(text="Distraction suppression disabled.")
 
 
-    def _apply_timer_settings(self) -> None:
+    def _apply_timer_settings(self) -> bool:
         try:
             work_minutes = int(self.work_interval_entry.get())
             break_seconds = int(self.break_duration_entry.get())
@@ -301,7 +306,7 @@ class SettingsMixin:
                     "a positive eye-care break length in seconds."
                 )
             )
-            return
+            return False
 
         try:
             self.database.set_settings(
@@ -312,7 +317,7 @@ class SettingsMixin:
             )
         except sqlite3.Error as error:
             self.status_label.configure(text=f"Could not save timer settings: {error}")
-            return
+            return False
 
         self.timer_manager.configure_intervals(work_minutes * 60, break_seconds)
         self._work_interval_minutes = work_minutes
@@ -322,6 +327,103 @@ class SettingsMixin:
         self.status_label.configure(text="Focus and eye-care settings applied.")
         if not self._demo_mode_enabled():
             self._set_countdown_display(work_minutes * 60)
+        return True
+
+    def _selected_preset_id(self) -> int | None:
+        selected = self.settings_preset_menu.get()
+        if selected == NEW_PRESET_LABEL:
+            return None
+        preset = next(
+            (item for item in self._focus_presets if item.name == selected),
+            None,
+        )
+        return None if preset is None else preset.id
+
+    def _on_settings_preset_selected(self, name: str) -> None:
+        if getattr(self, "_loading_presets", False) or name == NEW_PRESET_LABEL:
+            return
+        preset = next((item for item in self._focus_presets if item.name == name), None)
+        if preset is None:
+            return
+        self.preset_name_entry.delete(0, "end")
+        self.preset_name_entry.insert(0, preset.name)
+        self.work_interval_entry.delete(0, "end")
+        self.work_interval_entry.insert(0, str(preset.work_interval_minutes))
+        self.break_duration_entry.delete(0, "end")
+        self.break_duration_entry.insert(0, str(preset.break_duration_seconds))
+        if preset.work_zone_profile_id is None:
+            self.preset_profile_menu.set(PRESET_PROFILE_NONE)
+            return
+        profile = next(
+            (
+                item
+                for item in self._work_zone_profiles
+                if item.id == preset.work_zone_profile_id
+            ),
+            None,
+        )
+        self.preset_profile_menu.set(
+            profile.name if profile is not None else PRESET_PROFILE_NONE
+        )
+
+    def _save_focus_preset(self) -> None:
+        name = self.preset_name_entry.get()
+        try:
+            work_minutes = int(self.work_interval_entry.get())
+            break_seconds = int(self.break_duration_entry.get())
+        except ValueError:
+            self.status_label.configure(
+                text=(
+                    "Enter a focus interval from 1 to 240 minutes and a positive "
+                    "eye-care break before saving a preset."
+                )
+            )
+            return
+        profile_name = self.preset_profile_menu.get()
+        profile_id = None
+        if profile_name != PRESET_PROFILE_NONE:
+            profile = next(
+                (item for item in self._work_zone_profiles if item.name == profile_name),
+                None,
+            )
+            if profile is None:
+                self.status_label.configure(text="Choose an existing workspace for this preset.")
+                return
+            profile_id = profile.id
+        try:
+            saved = self.database.save_focus_preset(
+                name,
+                work_minutes,
+                break_seconds,
+                profile_id,
+                self._selected_preset_id(),
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(text=f"Could not save focus preset: {error}")
+            return
+        self._reload_focus_preset_menus()
+        self._loading_presets = True
+        try:
+            self.settings_preset_menu.set(saved.name)
+            self.preset_name_entry.delete(0, "end")
+            self.preset_name_entry.insert(0, saved.name)
+        finally:
+            self._loading_presets = False
+        self.status_label.configure(text=f"Saved focus preset {saved.name}.")
+
+    def _delete_focus_preset(self) -> None:
+        preset_id = self._selected_preset_id()
+        if preset_id is None:
+            self.status_label.configure(text="Select a saved preset before deleting it.")
+            return
+        try:
+            self.database.delete_focus_preset(preset_id)
+        except (sqlite3.Error, ValueError) as error:
+            self.status_label.configure(text=f"Could not delete focus preset: {error}")
+            return
+        self.preset_name_entry.delete(0, "end")
+        self._reload_focus_preset_menus()
+        self.status_label.configure(text="Focus preset deleted.")
 
 
     def _save_reduced_motion(self) -> None:
@@ -381,7 +483,7 @@ class SettingsMixin:
         self.settings_scroll_frame = tab
         tab.grid_columnconfigure(0, weight=1)
 
-        interval_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        interval_card = glass_frame(tab)
         interval_card.grid(row=0, column=0, sticky="ew", padx=24, pady=24)
         ctk.CTkLabel(
             interval_card,
@@ -425,10 +527,79 @@ class SettingsMixin:
             command=self._apply_timer_settings,
             fg_color=COLORS["control"],
             hover_color=COLORS["control_hover"],
-        ).grid(row=4, column=0, columnspan=2, sticky="ew", padx=18, pady=(12, 18))
+        ).grid(row=4, column=0, columnspan=2, sticky="ew", padx=18, pady=(12, 8))
+        ctk.CTkLabel(
+            interval_card,
+            text="Named focus presets",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=5, column=0, columnspan=2, sticky="w", padx=18, pady=(10, 6))
+        ctk.CTkLabel(
+            interval_card,
+            text=(
+                "Save the interval above with an optional workspace. "
+                "Applying a preset from Overview does not start work."
+            ),
+            justify="left",
+            wraplength=560,
+            text_color=COLORS["text_muted"],
+        ).grid(row=6, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 8))
+        self.settings_preset_menu = themed_option_menu(
+            interval_card,
+            values=[NEW_PRESET_LABEL],
+            command=self._on_settings_preset_selected,
+            fg_color=COLORS["control"],
+            button_color=COLORS["control_hover"],
+        )
+        self.settings_preset_menu.set(NEW_PRESET_LABEL)
+        self.settings_preset_menu.grid(
+            row=7, column=0, columnspan=2, sticky="ew", padx=18, pady=6
+        )
+        ctk.CTkLabel(
+            interval_card,
+            text="Preset name",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=8, column=0, sticky="w", padx=18, pady=6)
+        self.preset_name_entry = ctk.CTkEntry(interval_card, width=220)
+        self.preset_name_entry.grid(row=8, column=1, sticky="e", padx=18, pady=6)
+        ctk.CTkLabel(
+            interval_card,
+            text="Workspace",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=9, column=0, sticky="w", padx=18, pady=6)
+        self.preset_profile_menu = themed_option_menu(
+            interval_card,
+            values=[
+                PRESET_PROFILE_NONE,
+                *[profile.name for profile in self._work_zone_profiles],
+            ],
+            fg_color=COLORS["control"],
+            button_color=COLORS["control_hover"],
+        )
+        self.preset_profile_menu.set(PRESET_PROFILE_NONE)
+        self.preset_profile_menu.grid(row=9, column=1, sticky="e", padx=18, pady=6)
+        preset_actions = ctk.CTkFrame(interval_card, fg_color="transparent")
+        preset_actions.grid(
+            row=10, column=0, columnspan=2, sticky="ew", padx=18, pady=(8, 18)
+        )
+        preset_actions.grid_columnconfigure((0, 1), weight=1)
+        themed_button(
+            preset_actions,
+            text="Save Preset",
+            command=self._save_focus_preset,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        themed_button(
+            preset_actions,
+            text="Delete Preset",
+            command=self._delete_focus_preset,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
         interval_card.grid_columnconfigure(0, weight=1)
 
-        goal_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        goal_card = glass_frame(tab)
         goal_card.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             goal_card,
@@ -453,7 +624,7 @@ class SettingsMixin:
         ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=18, pady=(6, 16))
         goal_card.grid_columnconfigure(0, weight=1)
 
-        demo_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        demo_card = glass_frame(tab)
         demo_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 12))
         self.demo_switch = ctk.CTkSwitch(
             demo_card,
@@ -464,7 +635,7 @@ class SettingsMixin:
             self.demo_switch.select()
         self.demo_switch.pack(anchor="w", padx=18, pady=18)
 
-        meeting_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        meeting_card = glass_frame(tab)
         meeting_card.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             meeting_card,
@@ -499,7 +670,7 @@ class SettingsMixin:
             self.suppression_switch.select()
         self.suppression_switch.grid(row=4, column=0, sticky="w", padx=24, pady=12)
 
-        overlay_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        overlay_card = glass_frame(tab)
         overlay_card.grid(row=5, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             overlay_card,
@@ -552,11 +723,7 @@ class SettingsMixin:
         )
         overlay_card.grid_columnconfigure(0, weight=1)
 
-        appearance_card = ctk.CTkFrame(
-            tab,
-            fg_color=COLORS["card_background"],
-            corner_radius=16,
-        )
+        appearance_card = glass_frame(tab)
         appearance_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             appearance_card,
@@ -610,7 +777,7 @@ class SettingsMixin:
         )
         appearance_card.grid_columnconfigure(0, weight=1)
 
-        privacy_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        privacy_card = glass_frame(tab)
         privacy_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             privacy_card,
@@ -670,7 +837,7 @@ class SettingsMixin:
         ).grid(row=0, column=1, sticky="e")
         privacy_card.grid_columnconfigure((0, 1), weight=1)
 
-        profile_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        profile_card = glass_frame(tab)
         profile_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 12))
         profile_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
@@ -714,6 +881,9 @@ class SettingsMixin:
             height=130,
             reduced_motion=self._reduced_motion,
             fg_color=COLORS["app_background"],
+            corner_radius=12,
+            border_width=1,
+            border_color=COLORS["glass_border"],
         )
         self.profile_rules_frame.grid_columnconfigure(0, weight=1)
         self.profile_rules_frame.grid(
@@ -770,7 +940,7 @@ class SettingsMixin:
         ).grid(row=8, column=0, columnspan=2, sticky="ew", padx=18, pady=(6, 18))
         self._load_profile_editor(self._active_work_zone_profile)
 
-        guard_card = ctk.CTkFrame(tab, fg_color=COLORS["card_background"], corner_radius=16)
+        guard_card = glass_frame(tab)
         guard_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 24))
         guard_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
@@ -825,6 +995,9 @@ class SettingsMixin:
             height=110,
             reduced_motion=self._reduced_motion,
             fg_color=COLORS["app_background"],
+            corner_radius=12,
+            border_width=1,
+            border_color=COLORS["glass_border"],
         )
         self.focus_guard_rules_frame.grid_columnconfigure(0, weight=1)
         self.focus_guard_rules_frame.grid(

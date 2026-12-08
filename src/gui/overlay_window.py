@@ -11,7 +11,7 @@ import customtkinter as ctk
 
 from src.gui.monitor_bounds import foreground_monitor_bounds, overlay_geometry
 from src.gui.theme import COLORS
-from src.gui.themed_controls import themed_button
+from src.gui.themed_controls import glass_frame, themed_button
 
 
 class OverlayWindow(ctk.CTkToplevel):
@@ -70,7 +70,13 @@ class OverlayWindow(ctk.CTkToplevel):
         x, y, width, height = overlay_geometry(mode, bounds)
         self.geometry(f"{width}x{height}+{x}+{y}")
 
-        content = ctk.CTkFrame(self, fg_color="transparent")
+        shell = glass_frame(
+            self,
+            fg_color=COLORS["overlay_background"],
+            corner_radius=0,
+        )
+        shell.pack(fill="both", expand=True)
+        content = ctk.CTkFrame(shell, fg_color="transparent")
         content.place(relx=0.5, rely=0.5, anchor="center")
         self.message_label = ctk.CTkLabel(
             content,
