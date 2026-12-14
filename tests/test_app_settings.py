@@ -15,6 +15,7 @@ class AppSettingsRecoveryTests(unittest.TestCase):
                     "appearance_mode": "blue",
                     "meeting_mode_minutes": "15",
                     "focus_guard_enabled": "yes",
+                    "short_video_blocker_enabled": "yes",
                     "work_interval_minutes": "later",
                 }
             )
@@ -24,6 +25,7 @@ class AppSettingsRecoveryTests(unittest.TestCase):
         self.assertEqual(settings.appearance_mode, "dark")
         self.assertEqual(settings.meeting_mode_minutes, 60)
         self.assertFalse(settings.focus_guard_enabled)
+        self.assertFalse(settings.short_video_blocker_enabled)
         self.assertEqual(settings.work_interval_minutes, 20)
         self.assertGreaterEqual(len(settings.warnings), 4)
 

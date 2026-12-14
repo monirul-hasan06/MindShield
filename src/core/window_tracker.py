@@ -34,6 +34,21 @@ class WindowTracker:
     MATCH_TYPES = frozenset({"any", "title", "process", "path", "accessible"})
     MATCH_MODES = frozenset({"contains", "token"})
     ACCESSIBLE_CACHE_SECONDS = 5.0
+    SHORT_VIDEO_URL_MARKERS = (
+        "youtube.com/shorts/",
+        "youtube.com/shorts",
+        "instagram.com/reel/",
+        "instagram.com/reels/",
+        "facebook.com/reel/",
+        "facebook.com/reels/",
+        "facebook.com/shorts/",
+    )
+    SHORT_VIDEO_TITLE_MARKERS = (
+        "youtube shorts",
+        "instagram reels",
+        "facebook reels",
+        "facebook shorts",
+    )
 
     def __init__(
         self,
@@ -61,6 +76,7 @@ class WindowTracker:
         self._focus_app_path = ""
         self._focus_guard_rules: tuple[tuple[str, str], ...] = ()
         self._suppress_distractions = suppress_distractions
+        self._short_video_blocker_enabled = False
         self.on_distraction_detected = on_distraction_detected
         self.on_focus_app_required: Callable[[int | None], None] | None = None
         self.check_interval_sec = float(check_interval_sec)
@@ -137,6 +153,26 @@ class WindowTracker:
             raise TypeError("enabled must be a bool")
         with self._lock:
             self._suppress_distractions = enabled
+
+    def set_short_video_blocker(self, enabled: bool) -> None:
+        """Enable or disable built-in blocking for supported short-video pages."""
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        with self._lock:
+            self._short_video_blocker_enabled = enabled
+            self._last_reported_title = None
+
+    @classmethod
+    def _matches_short_video_content(
+        cls, title: str, accessible_values: tuple[str, ...] = ()
+    ) -> bool:
+        candidates = (title, *accessible_values)
+        return any(
+            marker in candidate.casefold()
+            for candidate in candidates
+            if candidate
+            for marker in (*cls.SHORT_VIDEO_URL_MARKERS, *cls.SHORT_VIDEO_TITLE_MARKERS)
+        )
 
     def set_focus_guard(
         self,
@@ -361,6 +397,7 @@ class WindowTracker:
             focus_guard_enabled = self._focus_guard_enabled
             focus_app_path = self._focus_app_path
             focus_guard_rules = self._focus_guard_rules
+            short_video_blocker_enabled = self._short_video_blocker_enabled
             manual_break = self._manual_break
         if manual_break:
             return
@@ -404,11 +441,16 @@ class WindowTracker:
                 and self._needs_accessible_match(pattern)
             )
             for match_type, pattern, *_rest in matching_rules
-        ):
+        ) or short_video_blocker_enabled:
             accessible_values = self._cached_accessible_values(
                 window.getHandle(),
                 title,
             )
+
+        short_video_blocked = (
+            short_video_blocker_enabled
+            and self._matches_short_video_content(title, accessible_values)
+        )
 
         zone_matches = self._matches_work_zone_rules(
             work_zone_rules,
@@ -434,6 +476,11 @@ class WindowTracker:
         with self._lock:
             if self._manual_break:
                 self._last_reported_title = None
+            elif short_video_blocked:
+                suppress = True
+                if title != self._last_reported_title:
+                    self._last_reported_title = title
+                    callback = self.on_distraction_detected
             elif focus_guard_enabled and guard_matches:
                 self._last_reported_title = None
             elif not focus_guard_enabled and zone_matches:

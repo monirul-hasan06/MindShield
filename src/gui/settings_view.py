@@ -292,6 +292,33 @@ class SettingsMixin:
         else:
             self.status_label.configure(text="Distraction suppression disabled.")
 
+    def _toggle_short_video_blocker(self) -> None:
+        enabled = self.short_video_switch.get() in (True, 1, "on")
+        try:
+            self.database.set_settings(
+                {"short_video_blocker_enabled": "true" if enabled else "false"}
+            )
+            self.window_tracker.set_short_video_blocker(enabled)
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            if enabled:
+                self.short_video_switch.deselect()
+            else:
+                self.short_video_switch.select()
+            self.status_label.configure(
+                text=f"Could not update short-video blocker: {error}"
+            )
+            return
+
+        self._short_video_blocker_enabled = enabled
+        self._refresh_overview()
+        self.status_label.configure(
+            text=(
+                "Short-video blocker enabled for Facebook, YouTube, and Instagram."
+                if enabled
+                else "Short-video blocker disabled."
+            )
+        )
+
 
     def _apply_timer_settings(self) -> bool:
         try:
@@ -670,8 +697,21 @@ class SettingsMixin:
             self.suppression_switch.select()
         self.suppression_switch.grid(row=4, column=0, sticky="w", padx=24, pady=12)
 
+        self.short_video_switch = ctk.CTkSwitch(
+            tab,
+            text=(
+                "During focus sessions, block Facebook Shorts, YouTube Shorts, "
+                "and Instagram Reels"
+            ),
+            command=self._toggle_short_video_blocker,
+            progress_color=COLORS["accent"],
+        )
+        if self._short_video_blocker_enabled:
+            self.short_video_switch.select()
+        self.short_video_switch.grid(row=5, column=0, sticky="w", padx=24, pady=12)
+
         overlay_card = glass_frame(tab)
-        overlay_card.grid(row=5, column=0, sticky="ew", padx=24, pady=(0, 16))
+        overlay_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             overlay_card,
             text="Break reminder style",
@@ -724,7 +764,7 @@ class SettingsMixin:
         overlay_card.grid_columnconfigure(0, weight=1)
 
         appearance_card = glass_frame(tab)
-        appearance_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
+        appearance_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             appearance_card,
             text="Appearance & text size",
@@ -778,7 +818,7 @@ class SettingsMixin:
         appearance_card.grid_columnconfigure(0, weight=1)
 
         privacy_card = glass_frame(tab)
-        privacy_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
+        privacy_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             privacy_card,
             text="Privacy & local data",
@@ -838,7 +878,7 @@ class SettingsMixin:
         privacy_card.grid_columnconfigure((0, 1), weight=1)
 
         profile_card = glass_frame(tab)
-        profile_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 12))
+        profile_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
         profile_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             profile_card,
@@ -941,7 +981,7 @@ class SettingsMixin:
         self._load_profile_editor(self._active_work_zone_profile)
 
         guard_card = glass_frame(tab)
-        guard_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 24))
+        guard_card.grid(row=10, column=0, sticky="ew", padx=24, pady=(0, 24))
         guard_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             guard_card,

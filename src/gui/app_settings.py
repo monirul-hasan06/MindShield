@@ -25,6 +25,7 @@ class AppSettings:
     show_first_run_onboarding: bool = True
     demo_mode: bool = False
     suppress_distractions: bool = False
+    short_video_blocker_enabled: bool = False
     appearance_mode: str = "dark"
     text_size: str = "Default"
     reduced_motion: bool = False
@@ -84,6 +85,9 @@ def load_app_settings(database: DatabaseHandler) -> AppSettings:
     settings.demo_mode = _bool_setting(database, "demo_mode", False, warnings)
     settings.suppress_distractions = _bool_setting(
         database, "suppress_distractions", False, warnings
+    )
+    settings.short_video_blocker_enabled = _bool_setting(
+        database, "short_video_blocker_enabled", False, warnings
     )
     settings.appearance_mode = _choice(
         database,

@@ -220,6 +220,74 @@ class WindowTrackerMatchingTests(unittest.TestCase):
         self.assertTrue(window.minimized)
         focus_app_required.assert_called_once_with(5678)
 
+    def test_short_video_blocker_minimizes_supported_short_video_url(self) -> None:
+        class FakeWindow:
+            title = "YouTube - Chrome"
+            minimized = False
+
+            def getPID(self) -> int:
+                return 1234
+
+            def getHandle(self) -> int:
+                return 5678
+
+            def minimize(self) -> None:
+                self.minimized = True
+
+        window = FakeWindow()
+        tracker = WindowTracker("Study")
+        tracker.set_short_video_blocker(True)
+        with (
+            patch("src.core.window_tracker.psutil.pid_exists", return_value=True),
+            patch.object(
+                WindowTracker,
+                "_get_accessible_window_values",
+                return_value=("https://www.youtube.com/shorts/abc123",),
+            ),
+        ):
+            tracker._inspect_window(window)
+
+        self.assertTrue(window.minimized)
+
+    def test_short_video_blocker_does_not_minimize_normal_video_url(self) -> None:
+        class FakeWindow:
+            title = "YouTube - Chrome"
+            minimized = False
+
+            def getPID(self) -> int:
+                return 1234
+
+            def getHandle(self) -> int:
+                return 5678
+
+            def minimize(self) -> None:
+                self.minimized = True
+
+        window = FakeWindow()
+        tracker = WindowTracker("Study")
+        tracker.set_short_video_blocker(True)
+        with (
+            patch("src.core.window_tracker.psutil.pid_exists", return_value=True),
+            patch.object(
+                WindowTracker,
+                "_get_accessible_window_values",
+                return_value=("https://www.youtube.com/watch?v=abc123",),
+            ),
+        ):
+            tracker._inspect_window(window)
+
+        self.assertFalse(window.minimized)
+
+    def test_short_video_blocker_recognizes_all_supported_platforms(self) -> None:
+        supported_urls = (
+            "https://www.facebook.com/reel/123",
+            "https://www.youtube.com/shorts/abc",
+            "https://www.instagram.com/reel/xyz",
+        )
+        for url in supported_urls:
+            with self.subTest(url=url):
+                self.assertTrue(WindowTracker._matches_short_video_content("", (url,)))
+
     def test_enabled_suppression_minimizes_and_reports_distractions(self) -> None:
         tracker_holder: list[WindowTracker] = []
         reported_titles: list[str] = []
