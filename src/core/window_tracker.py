@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import ctypes
 import math
 import os
 import re
@@ -543,6 +544,10 @@ class WindowTracker:
                     self._last_reported_title = title
                     callback = self.on_distraction_detected
                     navigate_back = True
+                    try:
+                        window_handle = window.getHandle()
+                    except (OSError, RuntimeError, ValueError, pywintypes.error):
+                        window_handle = None
             elif focus_guard_enabled and guard_matches:
                 self._last_reported_title = None
             elif not focus_guard_enabled and zone_matches:
@@ -561,7 +566,7 @@ class WindowTracker:
 
         if navigate_back:
             try:
-                self._navigate_back()
+                self._navigate_back(window_handle)
             except (OSError, RuntimeError, ValueError) as error:
                 logger.warning("Could not navigate back from blocked content: %s", error)
         elif suppress:
@@ -581,14 +586,18 @@ class WindowTracker:
                 logger.exception("MindShield distraction callback failed")
 
     @staticmethod
-    def _navigate_back() -> None:
-        """Send Alt+Left to the active browser window."""
-        import win32api
-        import win32con
+    def _navigate_back(window_handle: int | None = None) -> None:
+        """Send Alt+Left to the detected browser window using Win32 input."""
+        user32 = ctypes.windll.user32
+        if window_handle:
+            user32.SetForegroundWindow(window_handle)
 
-        win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+        vk_menu = 0x12
+        vk_left = 0x25
+        key_up = 0x0002
+        user32.keybd_event(vk_menu, 0, 0, 0)
         try:
-            win32api.keybd_event(win32con.VK_LEFT, 0, 0, 0)
-            win32api.keybd_event(win32con.VK_LEFT, 0, win32con.KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(vk_left, 0, 0, 0)
+            user32.keybd_event(vk_left, 0, key_up, 0)
         finally:
-            win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(vk_menu, 0, key_up, 0)
