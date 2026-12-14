@@ -533,6 +533,7 @@ class WindowTracker:
         suppress = False
         on_focus_app_required: Callable[[int | None], None] | None = None
         window_handle: int | None = None
+        navigate_back = False
         with self._lock:
             if self._manual_break:
                 self._last_reported_title = None
@@ -541,6 +542,7 @@ class WindowTracker:
                 if title != self._last_reported_title:
                     self._last_reported_title = title
                     callback = self.on_distraction_detected
+                    navigate_back = True
             elif focus_guard_enabled and guard_matches:
                 self._last_reported_title = None
             elif not focus_guard_enabled and zone_matches:
@@ -557,7 +559,12 @@ class WindowTracker:
                     except (OSError, RuntimeError, ValueError, pywintypes.error):
                         window_handle = None
 
-        if suppress:
+        if navigate_back:
+            try:
+                self._navigate_back()
+            except (OSError, RuntimeError, ValueError) as error:
+                logger.warning("Could not navigate back from blocked content: %s", error)
+        elif suppress:
             try:
                 window.minimize()
             except (OSError, RuntimeError, ValueError, pywintypes.error) as error:
@@ -572,3 +579,16 @@ class WindowTracker:
                 callback(title)
             except Exception:
                 logger.exception("MindShield distraction callback failed")
+
+    @staticmethod
+    def _navigate_back() -> None:
+        """Send Alt+Left to the active browser window."""
+        import win32api
+        import win32con
+
+        win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+        try:
+            win32api.keybd_event(win32con.VK_LEFT, 0, 0, 0)
+            win32api.keybd_event(win32con.VK_LEFT, 0, win32con.KEYEVENTF_KEYUP, 0)
+        finally:
+            win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)

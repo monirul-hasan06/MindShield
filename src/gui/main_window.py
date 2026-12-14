@@ -333,6 +333,7 @@ class MainWindow(
         nav_names = (
             ("Dashboard", "Overview"),
             ("Profile & Analytics", "Analytics"),
+            ("Social Blocking", "Social Blocking"),
             ("Settings", "Settings"),
         )
         nav_buttons: dict[str, ctk.CTkButton] = {}
@@ -386,6 +387,7 @@ class MainWindow(
             pages[name] = page
         self.dashboard_tab = pages["Dashboard"]
         self.analytics_tab = pages["Profile & Analytics"]
+        self.social_blocking_tab = pages["Social Blocking"]
         self.settings_tab = pages["Settings"]
         self.tabs = _SectionNav(pages, nav_buttons)
         self.tabs.set("Dashboard")
@@ -400,6 +402,7 @@ class MainWindow(
 
         self._build_dashboard()
         self._build_analytics()
+        self._build_social_blocking()
         self._build_settings()
         self._apply_glass_material()
         self.after(80, self._apply_glass_material)

@@ -509,6 +509,78 @@ class SettingsMixin:
         self.status_label.configure(text=f"Encrypted backup created: {backup_path}")
 
 
+    def _build_social_blocking(self) -> None:
+        tab = SwipeScrollableFrame(
+            self.social_blocking_tab,
+            reduced_motion=self._reduced_motion,
+            fg_color="transparent",
+        )
+        tab.grid(row=0, column=0, sticky="nsew")
+        self.social_blocking_tab.grid_columnconfigure(0, weight=1)
+        self.social_blocking_tab.grid_rowconfigure(0, weight=1)
+        tab.grid_columnconfigure(0, weight=1)
+
+        card = glass_frame(tab)
+        card.grid(row=0, column=0, sticky="ew", padx=24, pady=24)
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            card,
+            text="Social blocking",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=0, column=0, sticky="w", padx=18, pady=(18, 6))
+        ctk.CTkLabel(
+            card,
+            text=(
+                "Turn each blocker on or off independently. Blocking is active "
+                "during focus sessions."
+            ),
+            justify="left",
+            wraplength=700,
+            text_color=COLORS["text_muted"],
+        ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
+
+        self.facebook_video_switch = ctk.CTkSwitch(
+            card,
+            text="Block Facebook videos / Shorts",
+            command=self._toggle_content_blockers,
+            progress_color=COLORS["accent"],
+        )
+        if self._facebook_video_blocker_enabled:
+            self.facebook_video_switch.select()
+        self.facebook_video_switch.grid(row=2, column=0, sticky="w", padx=18, pady=8)
+
+        self.youtube_shorts_switch = ctk.CTkSwitch(
+            card,
+            text="Block YouTube Shorts",
+            command=self._toggle_content_blockers,
+            progress_color=COLORS["accent"],
+        )
+        if self._youtube_shorts_blocker_enabled:
+            self.youtube_shorts_switch.select()
+        self.youtube_shorts_switch.grid(row=3, column=0, sticky="w", padx=18, pady=8)
+
+        self.instagram_reels_switch = ctk.CTkSwitch(
+            card,
+            text="Block Instagram Reels",
+            command=self._toggle_content_blockers,
+            progress_color=COLORS["accent"],
+        )
+        if self._instagram_reels_blocker_enabled:
+            self.instagram_reels_switch.select()
+        self.instagram_reels_switch.grid(row=4, column=0, sticky="w", padx=18, pady=8)
+
+        ctk.CTkLabel(
+            card,
+            text=(
+                "Regular Facebook and Instagram posts and regular YouTube videos "
+                "remain available."
+            ),
+            justify="left",
+            wraplength=700,
+            text_color=COLORS["text_secondary"],
+        ).grid(row=5, column=0, sticky="w", padx=18, pady=(8, 18))
+
     def _build_settings(self) -> None:
         tab = SwipeScrollableFrame(
             self.settings_tab,
@@ -708,46 +780,8 @@ class SettingsMixin:
             self.suppression_switch.select()
         self.suppression_switch.grid(row=4, column=0, sticky="w", padx=24, pady=12)
 
-        self.facebook_video_switch = ctk.CTkSwitch(
-            tab,
-            text="Block Facebook videos / Shorts",
-            command=self._toggle_content_blockers,
-            progress_color=COLORS["accent"],
-        )
-        if self._facebook_video_blocker_enabled:
-            self.facebook_video_switch.select()
-        self.facebook_video_switch.grid(row=5, column=0, sticky="w", padx=24, pady=6)
-        self.youtube_shorts_switch = ctk.CTkSwitch(
-            tab,
-            text="Block YouTube Shorts",
-            command=self._toggle_content_blockers,
-            progress_color=COLORS["accent"],
-        )
-        if self._youtube_shorts_blocker_enabled:
-            self.youtube_shorts_switch.select()
-        self.youtube_shorts_switch.grid(row=6, column=0, sticky="w", padx=24, pady=6)
-        self.instagram_reels_switch = ctk.CTkSwitch(
-            tab,
-            text="Block Instagram Reels",
-            command=self._toggle_content_blockers,
-            progress_color=COLORS["accent"],
-        )
-        if self._instagram_reels_blocker_enabled:
-            self.instagram_reels_switch.select()
-        self.instagram_reels_switch.grid(row=7, column=0, sticky="w", padx=24, pady=6)
-        ctk.CTkLabel(
-            tab,
-            text=(
-                "Each blocker can be turned on or off independently. Regular "
-                "Facebook/Instagram posts and YouTube videos remain available."
-            ),
-            justify="left",
-            wraplength=700,
-            text_color=COLORS["text_muted"],
-        ).grid(row=8, column=0, sticky="w", padx=48, pady=(0, 12))
-
         overlay_card = glass_frame(tab)
-        overlay_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 16))
+        overlay_card.grid(row=5, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             overlay_card,
             text="Break reminder style",
@@ -800,7 +834,7 @@ class SettingsMixin:
         overlay_card.grid_columnconfigure(0, weight=1)
 
         appearance_card = glass_frame(tab)
-        appearance_card.grid(row=10, column=0, sticky="ew", padx=24, pady=(0, 16))
+        appearance_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             appearance_card,
             text="Appearance & text size",
@@ -854,7 +888,7 @@ class SettingsMixin:
         appearance_card.grid_columnconfigure(0, weight=1)
 
         privacy_card = glass_frame(tab)
-        privacy_card.grid(row=12, column=0, sticky="ew", padx=24, pady=(0, 12))
+        privacy_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             privacy_card,
             text="Privacy & local data",
@@ -914,7 +948,7 @@ class SettingsMixin:
         privacy_card.grid_columnconfigure((0, 1), weight=1)
 
         profile_card = glass_frame(tab)
-        profile_card.grid(row=11, column=0, sticky="ew", padx=24, pady=(0, 12))
+        profile_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 12))
         profile_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             profile_card,
@@ -1017,7 +1051,7 @@ class SettingsMixin:
         self._load_profile_editor(self._active_work_zone_profile)
 
         guard_card = glass_frame(tab)
-        guard_card.grid(row=13, column=0, sticky="ew", padx=24, pady=(0, 24))
+        guard_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 24))
         guard_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             guard_card,

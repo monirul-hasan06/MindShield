@@ -220,7 +220,7 @@ class WindowTrackerMatchingTests(unittest.TestCase):
         self.assertTrue(window.minimized)
         focus_app_required.assert_called_once_with(5678)
 
-    def test_short_video_blocker_minimizes_supported_short_video_url(self) -> None:
+    def test_short_video_blocker_navigates_back_from_supported_short_video_url(self) -> None:
         class FakeWindow:
             title = "YouTube - Chrome"
             minimized = False
@@ -239,6 +239,7 @@ class WindowTrackerMatchingTests(unittest.TestCase):
         tracker.set_short_video_blocker(True)
         with (
             patch("src.core.window_tracker.psutil.pid_exists", return_value=True),
+            patch.object(WindowTracker, "_navigate_back") as navigate_back,
             patch.object(
                 WindowTracker,
                 "_get_accessible_window_values",
@@ -247,7 +248,8 @@ class WindowTrackerMatchingTests(unittest.TestCase):
         ):
             tracker._inspect_window(window)
 
-        self.assertTrue(window.minimized)
+        navigate_back.assert_called_once_with()
+        self.assertFalse(window.minimized)
 
     def test_short_video_blocker_does_not_minimize_normal_video_url(self) -> None:
         class FakeWindow:
