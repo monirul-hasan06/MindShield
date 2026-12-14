@@ -162,7 +162,9 @@ class MainWindow(
         self._show_first_run_onboarding = loaded_settings.show_first_run_onboarding
         self._demo_mode_enabled_at_startup = loaded_settings.demo_mode
         self._suppress_distractions_enabled = loaded_settings.suppress_distractions
-        self._short_video_blocker_enabled = loaded_settings.short_video_blocker_enabled
+        self._facebook_video_blocker_enabled = loaded_settings.facebook_video_blocker_enabled
+        self._youtube_shorts_blocker_enabled = loaded_settings.youtube_shorts_blocker_enabled
+        self._instagram_reels_blocker_enabled = loaded_settings.instagram_reels_blocker_enabled
         self._appearance_mode = loaded_settings.appearance_mode
         self._text_size = loaded_settings.text_size
         self._reduced_motion = loaded_settings.reduced_motion
@@ -221,8 +223,10 @@ class MainWindow(
         self.window_tracker.set_suppress_distractions(
             self._suppress_distractions_enabled
         )
-        self.window_tracker.set_short_video_blocker(
-            self._short_video_blocker_enabled
+        self.window_tracker.set_content_blockers(
+            self._facebook_video_blocker_enabled,
+            self._youtube_shorts_blocker_enabled,
+            self._instagram_reels_blocker_enabled,
         )
         self.window_tracker.set_focus_guard(
             self._focus_guard_enabled,

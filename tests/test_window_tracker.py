@@ -281,12 +281,23 @@ class WindowTrackerMatchingTests(unittest.TestCase):
     def test_short_video_blocker_recognizes_all_supported_platforms(self) -> None:
         supported_urls = (
             "https://www.facebook.com/reel/123",
+            "https://www.facebook.com/watch/?v=123",
             "https://www.youtube.com/shorts/abc",
             "https://www.instagram.com/reel/xyz",
         )
         for url in supported_urls:
             with self.subTest(url=url):
                 self.assertTrue(WindowTracker._matches_short_video_content("", (url,)))
+
+    def test_short_video_blocker_allows_regular_content(self) -> None:
+        regular_urls = (
+            "https://www.facebook.com/username/posts/123",
+            "https://www.youtube.com/watch?v=abc",
+            "https://www.instagram.com/p/xyz/",
+        )
+        for url in regular_urls:
+            with self.subTest(url=url):
+                self.assertFalse(WindowTracker._matches_short_video_content("", (url,)))
 
     def test_enabled_suppression_minimizes_and_reports_distractions(self) -> None:
         tracker_holder: list[WindowTracker] = []

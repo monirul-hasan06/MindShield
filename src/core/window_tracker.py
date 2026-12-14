@@ -34,20 +34,39 @@ class WindowTracker:
     MATCH_TYPES = frozenset({"any", "title", "process", "path", "accessible"})
     MATCH_MODES = frozenset({"contains", "token"})
     ACCESSIBLE_CACHE_SECONDS = 5.0
-    SHORT_VIDEO_URL_MARKERS = (
-        "youtube.com/shorts/",
-        "youtube.com/shorts",
-        "instagram.com/reel/",
-        "instagram.com/reels/",
+    FACEBOOK_VIDEO_URL_MARKERS = (
         "facebook.com/reel/",
         "facebook.com/reels/",
         "facebook.com/shorts/",
+        "facebook.com/watch",
+        "facebook.com/videos/",
+        "facebook.com/video.php",
     )
-    SHORT_VIDEO_TITLE_MARKERS = (
-        "youtube shorts",
-        "instagram reels",
+    YOUTUBE_SHORTS_URL_MARKERS = (
+        "youtube.com/shorts/",
+        "youtube.com/shorts",
+    )
+    INSTAGRAM_REELS_URL_MARKERS = (
+        "instagram.com/reel/",
+        "instagram.com/reels/",
+    )
+    FACEBOOK_VIDEO_TITLE_MARKERS = (
         "facebook reels",
         "facebook shorts",
+        "facebook watch",
+        "facebook video",
+    )
+    YOUTUBE_SHORTS_TITLE_MARKERS = ("youtube shorts", "shorts - youtube")
+    INSTAGRAM_REELS_TITLE_MARKERS = ("instagram reels", "reels - instagram")
+    SHORT_VIDEO_URL_MARKERS = (
+        *FACEBOOK_VIDEO_URL_MARKERS,
+        *YOUTUBE_SHORTS_URL_MARKERS,
+        *INSTAGRAM_REELS_URL_MARKERS,
+    )
+    SHORT_VIDEO_TITLE_MARKERS = (
+        *FACEBOOK_VIDEO_TITLE_MARKERS,
+        *YOUTUBE_SHORTS_TITLE_MARKERS,
+        *INSTAGRAM_REELS_TITLE_MARKERS,
     )
 
     def __init__(
@@ -76,7 +95,9 @@ class WindowTracker:
         self._focus_app_path = ""
         self._focus_guard_rules: tuple[tuple[str, str], ...] = ()
         self._suppress_distractions = suppress_distractions
-        self._short_video_blocker_enabled = False
+        self._facebook_video_blocker_enabled = False
+        self._youtube_shorts_blocker_enabled = False
+        self._instagram_reels_blocker_enabled = False
         self.on_distraction_detected = on_distraction_detected
         self.on_focus_app_required: Callable[[int | None], None] | None = None
         self.check_interval_sec = float(check_interval_sec)
@@ -156,23 +177,53 @@ class WindowTracker:
 
     def set_short_video_blocker(self, enabled: bool) -> None:
         """Enable or disable built-in blocking for supported short-video pages."""
-        if not isinstance(enabled, bool):
-            raise TypeError("enabled must be a bool")
+        self.set_content_blockers(enabled, enabled, enabled)
+
+    def set_content_blockers(
+        self,
+        facebook_enabled: bool,
+        youtube_enabled: bool,
+        instagram_enabled: bool,
+    ) -> None:
+        """Configure Facebook, YouTube Shorts, and Instagram Reels independently."""
+        if not all(isinstance(value, bool) for value in (
+            facebook_enabled, youtube_enabled, instagram_enabled
+        )):
+            raise TypeError("content blocker settings must be bool values")
         with self._lock:
-            self._short_video_blocker_enabled = enabled
+            self._facebook_video_blocker_enabled = facebook_enabled
+            self._youtube_shorts_blocker_enabled = youtube_enabled
+            self._instagram_reels_blocker_enabled = instagram_enabled
             self._last_reported_title = None
+
+    @classmethod
+    def _matches_enabled_content(
+        cls,
+        title: str,
+        accessible_values: tuple[str, ...],
+        facebook_enabled: bool,
+        youtube_enabled: bool,
+        instagram_enabled: bool,
+    ) -> bool:
+        candidates = tuple(candidate.casefold() for candidate in (title, *accessible_values) if candidate)
+        marker_groups = (
+            (facebook_enabled, (*cls.FACEBOOK_VIDEO_URL_MARKERS, *cls.FACEBOOK_VIDEO_TITLE_MARKERS)),
+            (youtube_enabled, (*cls.YOUTUBE_SHORTS_URL_MARKERS, *cls.YOUTUBE_SHORTS_TITLE_MARKERS)),
+            (instagram_enabled, (*cls.INSTAGRAM_REELS_URL_MARKERS, *cls.INSTAGRAM_REELS_TITLE_MARKERS)),
+        )
+        return any(
+            enabled and marker in candidate
+            for enabled, markers in marker_groups
+            for candidate in candidates
+            for marker in markers
+        )
 
     @classmethod
     def _matches_short_video_content(
         cls, title: str, accessible_values: tuple[str, ...] = ()
     ) -> bool:
-        candidates = (title, *accessible_values)
-        return any(
-            marker in candidate.casefold()
-            for candidate in candidates
-            if candidate
-            for marker in (*cls.SHORT_VIDEO_URL_MARKERS, *cls.SHORT_VIDEO_TITLE_MARKERS)
-        )
+        """Match any supported short-video content for compatibility/tests."""
+        return cls._matches_enabled_content(title, accessible_values, True, True, True)
 
     def set_focus_guard(
         self,
@@ -397,7 +448,9 @@ class WindowTracker:
             focus_guard_enabled = self._focus_guard_enabled
             focus_app_path = self._focus_app_path
             focus_guard_rules = self._focus_guard_rules
-            short_video_blocker_enabled = self._short_video_blocker_enabled
+            facebook_video_blocker_enabled = self._facebook_video_blocker_enabled
+            youtube_shorts_blocker_enabled = self._youtube_shorts_blocker_enabled
+            instagram_reels_blocker_enabled = self._instagram_reels_blocker_enabled
             manual_break = self._manual_break
         if manual_break:
             return
@@ -441,15 +494,22 @@ class WindowTracker:
                 and self._needs_accessible_match(pattern)
             )
             for match_type, pattern, *_rest in matching_rules
-        ) or short_video_blocker_enabled:
+        ) or any((
+            facebook_video_blocker_enabled,
+            youtube_shorts_blocker_enabled,
+            instagram_reels_blocker_enabled,
+        )):
             accessible_values = self._cached_accessible_values(
                 window.getHandle(),
                 title,
             )
 
-        short_video_blocked = (
-            short_video_blocker_enabled
-            and self._matches_short_video_content(title, accessible_values)
+        short_video_blocked = self._matches_enabled_content(
+            title,
+            accessible_values,
+            facebook_video_blocker_enabled,
+            youtube_shorts_blocker_enabled,
+            instagram_reels_blocker_enabled,
         )
 
         zone_matches = self._matches_work_zone_rules(

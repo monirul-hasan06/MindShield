@@ -25,7 +25,9 @@ class AppSettings:
     show_first_run_onboarding: bool = True
     demo_mode: bool = False
     suppress_distractions: bool = False
-    short_video_blocker_enabled: bool = False
+    facebook_video_blocker_enabled: bool = False
+    youtube_shorts_blocker_enabled: bool = False
+    instagram_reels_blocker_enabled: bool = False
     appearance_mode: str = "dark"
     text_size: str = "Default"
     reduced_motion: bool = False
@@ -86,8 +88,14 @@ def load_app_settings(database: DatabaseHandler) -> AppSettings:
     settings.suppress_distractions = _bool_setting(
         database, "suppress_distractions", False, warnings
     )
-    settings.short_video_blocker_enabled = _bool_setting(
-        database, "short_video_blocker_enabled", False, warnings
+    settings.facebook_video_blocker_enabled = _bool_setting(
+        database, "facebook_video_blocker_enabled", False, warnings
+    )
+    settings.youtube_shorts_blocker_enabled = _bool_setting(
+        database, "youtube_shorts_blocker_enabled", False, warnings
+    )
+    settings.instagram_reels_blocker_enabled = _bool_setting(
+        database, "instagram_reels_blocker_enabled", False, warnings
     )
     settings.appearance_mode = _choice(
         database,
