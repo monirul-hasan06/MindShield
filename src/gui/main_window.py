@@ -165,6 +165,11 @@ class MainWindow(
         self._facebook_video_blocker_enabled = loaded_settings.facebook_video_blocker_enabled
         self._youtube_shorts_blocker_enabled = loaded_settings.youtube_shorts_blocker_enabled
         self._instagram_reels_blocker_enabled = loaded_settings.instagram_reels_blocker_enabled
+        self._app_block_enabled = loaded_settings.app_block_enabled
+        self._app_block_rules = [
+            (rule.executable_path, rule.enabled)
+            for rule in self.database.get_app_block_rules()
+        ]
         self._appearance_mode = loaded_settings.appearance_mode
         self._text_size = loaded_settings.text_size
         self._reduced_motion = loaded_settings.reduced_motion
@@ -227,6 +232,10 @@ class MainWindow(
             self._facebook_video_blocker_enabled,
             self._youtube_shorts_blocker_enabled,
             self._instagram_reels_blocker_enabled,
+        )
+        self.window_tracker.set_app_block(
+            self._app_block_enabled,
+            [path for path, enabled in self._app_block_rules if enabled],
         )
         self.window_tracker.set_focus_guard(
             self._focus_guard_enabled,
@@ -334,6 +343,7 @@ class MainWindow(
             ("Dashboard", "Overview"),
             ("Profile & Analytics", "Analytics"),
             ("Social Blocking", "Social Blocking"),
+            ("App Block", "App Lock"),
             ("Settings", "Settings"),
         )
         nav_buttons: dict[str, ctk.CTkButton] = {}
@@ -388,6 +398,7 @@ class MainWindow(
         self.dashboard_tab = pages["Dashboard"]
         self.analytics_tab = pages["Profile & Analytics"]
         self.social_blocking_tab = pages["Social Blocking"]
+        self.app_block_tab = pages["App Block"]
         self.settings_tab = pages["Settings"]
         self.tabs = _SectionNav(pages, nav_buttons)
         self.tabs.set("Dashboard")
@@ -403,6 +414,7 @@ class MainWindow(
         self._build_dashboard()
         self._build_analytics()
         self._build_social_blocking()
+        self._build_app_block()
         self._build_settings()
         self._apply_glass_material()
         self.after(80, self._apply_glass_material)

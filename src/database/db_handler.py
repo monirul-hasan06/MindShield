@@ -67,6 +67,15 @@ class FocusGuardRule:
 
 
 @dataclass(frozen=True)
+class AppBlockRule:
+    """A persisted desktop executable that can be blocked during focus."""
+
+    id: int
+    executable_path: str
+    enabled: bool
+
+
+@dataclass(frozen=True)
 class ProductivitySummary:
     """Recorded work and completed-break time for a selected date range."""
 
@@ -108,7 +117,7 @@ class DatabaseHandler:
         {"title", "process", "path", "accessible"}
     )
     MATCH_MODES = frozenset({"contains", "token"})
-    SCHEMA_VERSION = 4
+    SCHEMA_VERSION = 5
     MAX_BACKUP_DATABASE_BYTES = 512 * 1024 * 1024
     EFFECTIVE_WORK_SECONDS_SQL = (
         "CASE WHEN COALESCE(duration_seconds, 0) > 0 "
@@ -434,6 +443,9 @@ class DatabaseHandler:
             if version < 4:
                 self._migrate_to_v4(connection)
                 self._store_schema_version(connection, 4)
+            if version < 5:
+                self._migrate_to_v5(connection)
+                self._store_schema_version(connection, 5)
 
     @staticmethod
     def _current_schema_version(connection: sqlite3.Connection) -> int:
@@ -582,6 +594,19 @@ class DatabaseHandler:
                 break_duration_seconds INTEGER NOT NULL,
                 work_zone_profile_id INTEGER
                     REFERENCES work_zone_profiles(id) ON DELETE SET NULL
+            )
+            """
+        )
+
+    @staticmethod
+    def _migrate_to_v5(connection: sqlite3.Connection) -> None:
+        """Store desktop application block rules separately from focus rules."""
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_block_rules (
+                id INTEGER PRIMARY KEY,
+                executable_path TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
             )
             """
         )
@@ -1368,6 +1393,46 @@ class DatabaseHandler:
                 VALUES (?, ?, ?, ?)
                 """,
                 normalized_rules,
+            )
+
+    def get_app_block_rules(self) -> list[AppBlockRule]:
+        """Return persisted desktop application block rules."""
+        with closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT id, executable_path, enabled FROM app_block_rules ORDER BY id"
+            ).fetchall()
+        return [
+            AppBlockRule(
+                id=int(row["id"]),
+                executable_path=str(row["executable_path"]),
+                enabled=bool(row["enabled"]),
+            )
+            for row in rows
+        ]
+
+    def save_app_block_rules(self, rules: Sequence[tuple[str, bool]]) -> None:
+        """Replace desktop application rules after validating their values."""
+        if not isinstance(rules, Sequence) or isinstance(rules, (str, bytes)):
+            raise TypeError("rules must be a sequence of application tuples")
+        normalized: list[tuple[str, int]] = []
+        seen: set[str] = set()
+        for rule in rules:
+            if not isinstance(rule, tuple) or len(rule) != 2:
+                raise ValueError("Each application rule must have two values")
+            path, enabled = rule
+            if not isinstance(path, str) or not path.strip():
+                raise ValueError("Application paths must be non-empty strings")
+            if not isinstance(enabled, bool):
+                raise TypeError("Application enabled flags must be bool values")
+            path = path.strip()
+            if path.casefold() not in seen:
+                normalized.append((path, int(enabled)))
+                seen.add(path.casefold())
+        with closing(self._connect()) as connection, connection:
+            connection.execute("DELETE FROM app_block_rules")
+            connection.executemany(
+                "INSERT INTO app_block_rules (executable_path, enabled) VALUES (?, ?)",
+                normalized,
             )
 
     def get_productivity_summary(

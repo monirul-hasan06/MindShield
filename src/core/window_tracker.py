@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import ctypes
 import math
 import os
 import re
@@ -95,6 +94,8 @@ class WindowTracker:
         self._focus_guard_enabled = False
         self._focus_app_path = ""
         self._focus_guard_rules: tuple[tuple[str, str], ...] = ()
+        self._app_block_enabled = False
+        self._app_block_rules: tuple[str, ...] = ()
         self._suppress_distractions = suppress_distractions
         self._facebook_video_blocker_enabled = False
         self._youtube_shorts_blocker_enabled = False
@@ -195,6 +196,22 @@ class WindowTracker:
             self._facebook_video_blocker_enabled = facebook_enabled
             self._youtube_shorts_blocker_enabled = youtube_enabled
             self._instagram_reels_blocker_enabled = instagram_enabled
+            self._last_reported_title = None
+
+    def set_app_block(self, enabled: bool, executable_paths: Sequence[str]) -> None:
+        """Configure executable rules that are minimized during focus."""
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        if not isinstance(executable_paths, Sequence) or isinstance(
+            executable_paths, (str, bytes)
+        ):
+            raise TypeError("executable_paths must be a sequence")
+        with self._lock:
+            self._app_block_enabled = enabled
+            self._app_block_rules = tuple(
+                path.strip() for path in executable_paths
+                if isinstance(path, str) and path.strip()
+            )
             self._last_reported_title = None
 
     @classmethod
@@ -449,6 +466,8 @@ class WindowTracker:
             focus_guard_enabled = self._focus_guard_enabled
             focus_app_path = self._focus_app_path
             focus_guard_rules = self._focus_guard_rules
+            app_block_enabled = self._app_block_enabled
+            app_block_rules = self._app_block_rules
             facebook_video_blocker_enabled = self._facebook_video_blocker_enabled
             youtube_shorts_blocker_enabled = self._youtube_shorts_blocker_enabled
             instagram_reels_blocker_enabled = self._instagram_reels_blocker_enabled
@@ -469,11 +488,11 @@ class WindowTracker:
             if focus_guard_enabled
             else work_zone_rules
         )
-        needs_process_name = focus_guard_enabled or any(
+        needs_process_name = focus_guard_enabled or app_block_enabled or any(
             match_type in ("any", "process")
             for match_type, _pattern, *_rest in matching_rules
         )
-        needs_executable_path = focus_guard_enabled or any(
+        needs_executable_path = focus_guard_enabled or app_block_enabled or any(
             match_type in ("any", "path")
             for match_type, _pattern, *_rest in matching_rules
         )
@@ -512,6 +531,10 @@ class WindowTracker:
             youtube_shorts_blocker_enabled,
             instagram_reels_blocker_enabled,
         )
+        app_blocked = app_block_enabled and any(
+            self._same_executable_path(executable_path, path)
+            for path in app_block_rules
+        )
 
         zone_matches = self._matches_work_zone_rules(
             work_zone_rules,
@@ -538,16 +561,17 @@ class WindowTracker:
         with self._lock:
             if self._manual_break:
                 self._last_reported_title = None
+            elif app_blocked:
+                suppress = True
+                if title != self._last_reported_title:
+                    self._last_reported_title = title
+                    callback = self.on_distraction_detected
             elif short_video_blocked:
                 suppress = True
                 if title != self._last_reported_title:
                     self._last_reported_title = title
                     callback = self.on_distraction_detected
                     navigate_back = True
-                    try:
-                        window_handle = window.getHandle()
-                    except (OSError, RuntimeError, ValueError, pywintypes.error):
-                        window_handle = None
             elif focus_guard_enabled and guard_matches:
                 self._last_reported_title = None
             elif not focus_guard_enabled and zone_matches:
@@ -566,7 +590,7 @@ class WindowTracker:
 
         if navigate_back:
             try:
-                self._navigate_back(window_handle)
+                self._navigate_back()
             except (OSError, RuntimeError, ValueError) as error:
                 logger.warning("Could not navigate back from blocked content: %s", error)
         elif suppress:
@@ -586,18 +610,14 @@ class WindowTracker:
                 logger.exception("MindShield distraction callback failed")
 
     @staticmethod
-    def _navigate_back(window_handle: int | None = None) -> None:
-        """Send Alt+Left to the detected browser window using Win32 input."""
-        user32 = ctypes.windll.user32
-        if window_handle:
-            user32.SetForegroundWindow(window_handle)
+    def _navigate_back() -> None:
+        """Send Alt+Left to the active browser window."""
+        import win32api
+        import win32con
 
-        vk_menu = 0x12
-        vk_left = 0x25
-        key_up = 0x0002
-        user32.keybd_event(vk_menu, 0, 0, 0)
+        win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
         try:
-            user32.keybd_event(vk_left, 0, 0, 0)
-            user32.keybd_event(vk_left, 0, key_up, 0)
+            win32api.keybd_event(win32con.VK_LEFT, 0, 0, 0)
+            win32api.keybd_event(win32con.VK_LEFT, 0, win32con.KEYEVENTF_KEYUP, 0)
         finally:
-            user32.keybd_event(vk_menu, 0, key_up, 0)
+            win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)

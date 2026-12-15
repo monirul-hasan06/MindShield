@@ -16,6 +16,7 @@ import customtkinter as ctk
 import sqlcipher3.dbapi2 as sqlite3
 
 from src.core.focus_app import FocusAppController
+from src.core.installed_apps import InstalledApp, list_installed_apps
 from src.core.timer_manager import TimerManager
 from src.core.tray_manager import TrayManager
 from src.core.window_tracker import WindowTracker
@@ -329,6 +330,210 @@ class SettingsMixin:
                 "Content blocker settings saved."
             )
         )
+
+    def _toggle_app_block(self) -> None:
+        enabled = self.app_block_switch.get() in (True, 1, "on")
+        try:
+            self.database.set_settings(
+                {"app_block_enabled": "true" if enabled else "false"}
+            )
+            self.window_tracker.set_app_block(
+                enabled,
+                [path for path, rule_enabled in self._app_block_rules if rule_enabled],
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.app_block_switch.select() if self._app_block_enabled else self.app_block_switch.deselect()
+            self.status_label.configure(text=f"Could not update App Lock: {error}")
+            return
+        self._app_block_enabled = enabled
+        self._update_app_block_summary()
+        self.status_label.configure(
+            text="App Lock enabled." if enabled else "App Lock disabled."
+        )
+
+    def _toggle_app_block_rule(self, executable_path: str) -> None:
+        for index, (path, enabled) in enumerate(self._app_block_rules):
+            if path.casefold() == executable_path.casefold():
+                self._app_block_rules[index] = (path, not enabled)
+                break
+        else:
+            self._app_block_rules.append((executable_path, True))
+        try:
+            self.database.save_app_block_rules(self._app_block_rules)
+            stored = self.database.get_app_block_rules()
+            self._app_block_rules = [
+                (rule.executable_path, rule.enabled) for rule in stored
+            ]
+            self.window_tracker.set_app_block(
+                self._app_block_enabled,
+                [path for path, enabled in self._app_block_rules if enabled],
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(text=f"Could not save App Lock: {error}")
+            return
+        self._render_app_block_rules()
+        self._update_app_block_summary()
+        self.status_label.configure(text="App Lock setting saved.")
+
+    def _update_app_block_summary(self) -> None:
+        blocked = sum(1 for _path, enabled in self._app_block_rules if enabled)
+        total = len(self._installed_apps)
+        self.app_block_summary.configure(
+            text=f"{blocked} blocked  ·  {max(total - blocked, 0)} allowed  ·  {total} installed apps"
+        )
+
+    def _refresh_installed_apps(self) -> None:
+        try:
+            self._installed_apps = list_installed_apps()
+        except (OSError, RuntimeError, ValueError) as error:
+            self._installed_apps = []
+            self.status_label.configure(text=f"Could not read installed apps: {error}")
+        self._render_app_block_rules()
+        self._update_app_block_summary()
+        self.status_label.configure(
+            text=f"Found {len(self._installed_apps)} installed applications."
+        )
+
+    def _render_app_block_rules(self) -> None:
+        for child in self.app_block_rules_frame.winfo_children():
+            child.destroy()
+        saved = {path.casefold(): enabled for path, enabled in self._app_block_rules}
+        apps_by_path = {
+            app.executable_path.casefold(): app for app in self._installed_apps
+        }
+        for path, _enabled in self._app_block_rules:
+            apps_by_path.setdefault(
+                path.casefold(), InstalledApp(Path(path).stem, path)
+            )
+        search = self.app_block_search.get().strip().casefold()
+        apps = sorted(apps_by_path.values(), key=lambda item: item.name.casefold())
+        if search:
+            apps = [
+                app for app in apps
+                if search in app.name.casefold()
+                or search in app.executable_path.casefold()
+            ]
+        for index, app in enumerate(apps):
+            path = app.executable_path
+            enabled = saved.get(path.casefold(), False)
+            row = ctk.CTkFrame(
+                self.app_block_rules_frame,
+                fg_color=COLORS["card_background"],
+                corner_radius=14,
+                border_width=1,
+                border_color=COLORS["glass_border"],
+            )
+            row.grid(row=index, column=0, sticky="ew", padx=4, pady=4)
+            row.grid_columnconfigure(0, weight=1)
+            details = ctk.CTkFrame(row, fg_color="transparent")
+            details.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=10)
+            details.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(
+                details,
+                text=app.name,
+                anchor="w",
+                font=ctk.CTkFont(size=14, weight="bold"),
+                text_color=COLORS["text_primary"],
+            ).grid(row=0, column=0, sticky="ew")
+            ctk.CTkLabel(
+                details,
+                text=path,
+                anchor="w",
+                justify="left",
+                wraplength=520,
+                text_color=COLORS["text_muted"],
+            ).grid(row=1, column=0, sticky="ew", pady=(2, 0))
+            switch = ctk.CTkSwitch(
+                row,
+                text="Block",
+                width=88,
+                command=lambda executable=path: self._toggle_app_block_rule(executable),
+                progress_color=COLORS["accent"],
+            )
+            if enabled:
+                switch.select()
+            switch.grid(row=0, column=1, padx=(8, 14), pady=10)
+        if not apps:
+            ctk.CTkLabel(
+                self.app_block_rules_frame,
+                text="No installed apps match your search.",
+                text_color=COLORS["text_muted"],
+            ).grid(row=0, column=0, pady=28)
+
+    def _build_app_block(self) -> None:
+        tab = SwipeScrollableFrame(
+            self.app_block_tab,
+            reduced_motion=self._reduced_motion,
+            fg_color="transparent",
+        )
+        tab.grid(row=0, column=0, sticky="nsew")
+        self.app_block_tab.grid_columnconfigure(0, weight=1)
+        self.app_block_tab.grid_rowconfigure(0, weight=1)
+        tab.grid_columnconfigure(0, weight=1)
+
+        hero = glass_frame(tab)
+        hero.grid(row=0, column=0, sticky="ew", padx=24, pady=24)
+        hero.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            hero,
+            text="Application lock",
+            font=ctk.CTkFont(size=24, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=0, column=0, sticky="w", padx=20, pady=(20, 4))
+        ctk.CTkLabel(
+            hero,
+            text="Choose which installed apps should stay out of reach while you focus.",
+            anchor="w",
+            text_color=COLORS["text_muted"],
+        ).grid(row=1, column=0, sticky="w", padx=20, pady=(0, 14))
+        self.app_block_switch = ctk.CTkSwitch(
+            hero,
+            text="Turn on App Lock during focus sessions",
+            command=self._toggle_app_block,
+            progress_color=COLORS["accent"],
+        )
+        if self._app_block_enabled:
+            self.app_block_switch.select()
+        self.app_block_switch.grid(row=2, column=0, sticky="w", padx=20, pady=8)
+        self.app_block_summary = ctk.CTkLabel(
+            hero,
+            text="Loading installed apps...",
+            anchor="w",
+            text_color=COLORS["success"],
+        )
+        self.app_block_summary.grid(row=3, column=0, sticky="w", padx=20, pady=(4, 16))
+
+        tools = ctk.CTkFrame(tab, fg_color="transparent")
+        tools.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 10))
+        tools.grid_columnconfigure(0, weight=1)
+        self.app_block_search = ctk.CTkEntry(
+            tools,
+            placeholder_text="Search installed applications...",
+        )
+        self.app_block_search.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.app_block_search.bind("<KeyRelease>", lambda _event: self._render_app_block_rules())
+        themed_button(
+            tools,
+            text="Refresh",
+            width=100,
+            command=self._refresh_installed_apps,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=0, column=1)
+
+        self.app_block_rules_frame = SwipeScrollableFrame(
+            tab,
+            height=390,
+            reduced_motion=self._reduced_motion,
+            fg_color=COLORS["app_background"],
+            corner_radius=16,
+            border_width=1,
+            border_color=COLORS["glass_border"],
+        )
+        self.app_block_rules_frame.grid_columnconfigure(0, weight=1)
+        self.app_block_rules_frame.grid(row=2, column=0, sticky="nsew", padx=24, pady=(0, 24))
+        self._installed_apps: list[InstalledApp] = []
+        self._refresh_installed_apps()
 
 
     def _apply_timer_settings(self) -> bool:

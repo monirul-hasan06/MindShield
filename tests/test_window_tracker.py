@@ -248,7 +248,7 @@ class WindowTrackerMatchingTests(unittest.TestCase):
         ):
             tracker._inspect_window(window)
 
-        navigate_back.assert_called_once_with(5678)
+        navigate_back.assert_called_once_with()
         self.assertFalse(window.minimized)
 
     def test_short_video_blocker_does_not_minimize_normal_video_url(self) -> None:
