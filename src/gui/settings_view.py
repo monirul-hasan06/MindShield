@@ -351,8 +351,17 @@ class SettingsMixin:
         )
 
     def _refresh_installed_apps(self) -> None:
-        self._installed_apps = list_installed_apps()
+        try:
+            self._installed_apps = list_installed_apps()
+        except (OSError, RuntimeError, ValueError) as error:
+            self._installed_apps = []
+            self.status_label.configure(text=f"Could not read installed apps: {error}")
+            self._render_app_block_rules()
+            return
         self._render_app_block_rules()
+        self.app_block_count_label.configure(
+            text=f"{len(self._installed_apps)} installed apps found"
+        )
         self.status_label.configure(
             text=f"Found {len(self._installed_apps)} installed applications."
         )
@@ -390,6 +399,7 @@ class SettingsMixin:
     def _render_app_block_rules(self) -> None:
         for child in self.app_block_rules_frame.winfo_children():
             child.destroy()
+        search_text = self.app_block_search_entry.get().strip().casefold()
         saved = {path.casefold(): enabled for path, enabled in self._app_block_rules}
         apps_by_path = {
             app.executable_path.casefold(): app for app in self._installed_apps
@@ -400,7 +410,14 @@ class SettingsMixin:
                     name=Path(path).stem,
                     executable_path=path,
                 )
-        for index, app in enumerate(sorted(apps_by_path.values(), key=lambda item: item.name.casefold())):
+        apps = sorted(apps_by_path.values(), key=lambda item: item.name.casefold())
+        if search_text:
+            apps = [
+                app for app in apps
+                if search_text in app.name.casefold()
+                or search_text in app.executable_path.casefold()
+            ]
+        for index, app in enumerate(apps):
             path = app.executable_path
             enabled = saved.get(path.casefold(), False)
             row = ctk.CTkFrame(self.app_block_rules_frame, fg_color="transparent")
@@ -442,17 +459,16 @@ class SettingsMixin:
         card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             card,
-            text="Desktop app blocking",
+            text="Application lock",
             font=ctk.CTkFont(size=22, weight="bold"),
             text_color=COLORS["text_primary"],
         ).grid(row=0, column=0, sticky="w", padx=18, pady=(18, 6))
         ctk.CTkLabel(
             card,
             text=(
-                "Installed desktop applications are listed below. Turn on Block "
+                "All detected desktop applications are listed below. Turn on Block "
                 "for any app that must stay unavailable during a focus session. "
-                "A blocked app is minimized whenever it becomes active until its "
-                "rule or this switch is turned off."
+                "Turn the checkbox off to unblock an app."
             ),
             justify="left",
             wraplength=700,
@@ -467,6 +483,23 @@ class SettingsMixin:
         if self._app_block_enabled:
             self.app_block_switch.select()
         self.app_block_switch.grid(row=2, column=0, sticky="w", padx=18, pady=8)
+        self.app_block_search_entry = ctk.CTkEntry(
+            card,
+            placeholder_text="Search installed apps...",
+        )
+        self.app_block_search_entry.grid(
+            row=3, column=0, sticky="ew", padx=18, pady=(8, 4)
+        )
+        self.app_block_search_entry.bind(
+            "<KeyRelease>", lambda _event: self._render_app_block_rules()
+        )
+        self.app_block_count_label = ctk.CTkLabel(
+            card,
+            text="Loading installed apps...",
+            anchor="w",
+            text_color=COLORS["text_muted"],
+        )
+        self.app_block_count_label.grid(row=4, column=0, sticky="w", padx=18, pady=4)
         self.app_block_rules_frame = SwipeScrollableFrame(
             card,
             height=180,
@@ -477,14 +510,14 @@ class SettingsMixin:
             border_color=COLORS["glass_border"],
         )
         self.app_block_rules_frame.grid_columnconfigure(0, weight=1)
-        self.app_block_rules_frame.grid(row=3, column=0, sticky="ew", padx=18, pady=8)
+        self.app_block_rules_frame.grid(row=5, column=0, sticky="ew", padx=18, pady=8)
         themed_button(
             card,
             text="Refresh installed applications",
             command=self._refresh_installed_apps,
             fg_color=COLORS["control"],
             hover_color=COLORS["control_hover"],
-        ).grid(row=4, column=0, sticky="ew", padx=18, pady=(8, 18))
+        ).grid(row=6, column=0, sticky="ew", padx=18, pady=(8, 18))
         self._installed_apps: list[InstalledApp] = []
         self._refresh_installed_apps()
 

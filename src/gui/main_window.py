@@ -343,7 +343,7 @@ class MainWindow(
             ("Dashboard", "Overview"),
             ("Profile & Analytics", "Analytics"),
             ("Social Blocking", "Social Blocking"),
-            ("App Block", "App Block"),
+            ("App Block", "App Lock"),
             ("Settings", "Settings"),
         )
         nav_buttons: dict[str, ctk.CTkButton] = {}
