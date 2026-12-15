@@ -429,7 +429,6 @@ class SettingsMixin:
                 width=76,
                 command=lambda executable=path: self._toggle_app_block_rule(executable),
                 text_color=COLORS["text_secondary"],
-                progress_color=COLORS["accent"],
             )
             if enabled:
                 check.select()
