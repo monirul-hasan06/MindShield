@@ -435,7 +435,7 @@ class SettingsMixin:
             check.grid(row=0, column=0, padx=(4, 8))
             ctk.CTkLabel(
                 row,
-                text=f"{app.name}\n{path}",
+                text=app.name,
                 anchor="w",
                 justify="left",
                 wraplength=540,

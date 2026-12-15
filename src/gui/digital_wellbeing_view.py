@@ -68,7 +68,7 @@ class DigitalWellbeingMixin:
                     ).grid(row=0, column=0, sticky="w", padx=(14, 6), pady=(10, 0))
                     ctk.CTkLabel(
                         row,
-                        text=item.executable_path,
+                        text="Application usage today",
                         anchor="w",
                         text_color=COLORS["text_muted"],
                     ).grid(row=1, column=0, sticky="ew", padx=(14, 6), pady=(0, 10))
