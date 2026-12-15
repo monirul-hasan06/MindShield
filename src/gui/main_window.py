@@ -6,7 +6,7 @@ import logging
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox
@@ -16,6 +16,7 @@ import sqlcipher3.dbapi2 as sqlite3
 
 from src.core.focus_app import FocusAppController
 from src.core.hotkey_listener import GlobalHotkeyListener
+from src.core.app_usage_tracker import AppUsageTracker
 from src.core.timer_manager import TimerManager
 from src.core.tray_manager import TrayManager
 from src.core.window_tracker import WindowTracker
@@ -23,6 +24,7 @@ from src.database.db_handler import DatabaseHandler
 from src.gui.analytics_view import AnalyticsMixin
 from src.gui.app_settings import load_app_settings
 from src.gui.dashboard_view import DashboardMixin
+from src.gui.digital_wellbeing_view import DigitalWellbeingMixin
 from src.gui.focus_guard_view import FocusGuardMixin
 from src.gui.onboarding_view import OnboardingMixin
 from src.gui.overlay_window import OverlayWindow
@@ -82,6 +84,7 @@ class _SectionNav:
 class MainWindow(
     DashboardMixin,
     AnalyticsMixin,
+    DigitalWellbeingMixin,
     SettingsMixin,
     WorkZoneEditorMixin,
     FocusGuardMixin,
@@ -244,6 +247,8 @@ class MainWindow(
         )
         self.window_tracker.on_focus_app_required = self._ensure_focus_app_from_tracker
         self.window_tracker.on_distraction_detected = self._on_distraction_detected
+        self.app_usage_tracker = AppUsageTracker(self._record_app_usage)
+        self._digital_wellbeing_after_id: str | None = None
         self.tray_manager: TrayManager | None = None
 
         self._build_interface()
@@ -342,6 +347,7 @@ class MainWindow(
         nav_names = (
             ("Dashboard", "Overview"),
             ("Profile & Analytics", "Analytics"),
+            ("Digital Wellbeing", "Digital Wellbeing"),
             ("Social Blocking", "Social Blocking"),
             ("App Block", "App Lock"),
             ("Settings", "Settings"),
@@ -397,6 +403,7 @@ class MainWindow(
             pages[name] = page
         self.dashboard_tab = pages["Dashboard"]
         self.analytics_tab = pages["Profile & Analytics"]
+        self.digital_wellbeing_tab = pages["Digital Wellbeing"]
         self.social_blocking_tab = pages["Social Blocking"]
         self.app_block_tab = pages["App Block"]
         self.settings_tab = pages["Settings"]
@@ -413,11 +420,27 @@ class MainWindow(
 
         self._build_dashboard()
         self._build_analytics()
+        self._build_digital_wellbeing()
         self._build_social_blocking()
         self._build_app_block()
         self._build_settings()
         self._apply_glass_material()
         self.after(80, self._apply_glass_material)
+        self.app_usage_tracker.start()
+
+    def _record_app_usage(
+        self,
+        app_name: str,
+        executable_path: str,
+        duration_seconds: int,
+    ) -> None:
+        """Persist foreground application usage from the tracker thread."""
+        try:
+            self.database.add_app_usage(
+                date.today(), app_name, executable_path, duration_seconds
+            )
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            logger.debug("Could not persist application usage", exc_info=True)
 
     def _apply_glass_material(self) -> None:
         """Refresh the acrylic backdrop after the window or theme is ready."""
@@ -508,6 +531,13 @@ class MainWindow(
                 self._progress_animation_after_id = None
             self.timer_manager.stop(timeout=1)
             self.window_tracker.stop(timeout=1)
+            self.app_usage_tracker.stop(timeout=1)
+            if self._digital_wellbeing_after_id is not None:
+                try:
+                    self.after_cancel(self._digital_wellbeing_after_id)
+                except tk.TclError:
+                    pass
+                self._digital_wellbeing_after_id = None
             if self._hotkey_listener is not None:
                 self._hotkey_listener.stop()
             if self.tray_manager is not None:
