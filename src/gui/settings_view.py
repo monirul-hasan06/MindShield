@@ -16,6 +16,7 @@ import customtkinter as ctk
 import sqlcipher3.dbapi2 as sqlite3
 
 from src.core.focus_app import FocusAppController
+from src.core.installed_apps import InstalledApp, list_installed_apps
 from src.core.timer_manager import TimerManager
 from src.core.tray_manager import TrayManager
 from src.core.window_tracker import WindowTracker
@@ -349,24 +350,20 @@ class SettingsMixin:
             text=("Desktop app blocking enabled." if enabled else "Desktop app blocking disabled.")
         )
 
-    def _choose_blocked_app(self) -> None:
-        selected_path = filedialog.askopenfilename(
-            parent=self,
-            title="Choose an application to block",
-            filetypes=[("Windows applications", "*.exe")],
+    def _refresh_installed_apps(self) -> None:
+        self._installed_apps = list_installed_apps()
+        self._render_app_block_rules()
+        self.status_label.configure(
+            text=f"Found {len(self._installed_apps)} installed applications."
         )
-        if not selected_path:
-            return
-        executable_path = str(Path(selected_path).resolve())
-        if any(path.casefold() == executable_path.casefold() for path, _ in self._app_block_rules):
-            self.status_label.configure(text="That application is already listed.")
-            return
-        self._app_block_rules.append((executable_path, True))
-        self._save_app_block_rules("Blocked application added.")
 
-    def _toggle_app_block_rule(self, index: int) -> None:
-        path, enabled = self._app_block_rules[index]
-        self._app_block_rules[index] = (path, not enabled)
+    def _toggle_app_block_rule(self, executable_path: str) -> None:
+        for index, (path, enabled) in enumerate(self._app_block_rules):
+            if path.casefold() == executable_path.casefold():
+                self._app_block_rules[index] = (path, not enabled)
+                break
+        else:
+            self._app_block_rules.append((executable_path, True))
         self._save_app_block_rules("Blocked application setting saved.")
 
     def _remove_app_block_rule(self, index: int) -> None:
@@ -393,7 +390,19 @@ class SettingsMixin:
     def _render_app_block_rules(self) -> None:
         for child in self.app_block_rules_frame.winfo_children():
             child.destroy()
-        for index, (path, enabled) in enumerate(self._app_block_rules):
+        saved = {path.casefold(): enabled for path, enabled in self._app_block_rules}
+        apps_by_path = {
+            app.executable_path.casefold(): app for app in self._installed_apps
+        }
+        for path, _enabled in self._app_block_rules:
+            if path.casefold() not in apps_by_path:
+                apps_by_path[path.casefold()] = InstalledApp(
+                    name=Path(path).stem,
+                    executable_path=path,
+                )
+        for index, app in enumerate(sorted(apps_by_path.values(), key=lambda item: item.name.casefold())):
+            path = app.executable_path
+            enabled = saved.get(path.casefold(), False)
             row = ctk.CTkFrame(self.app_block_rules_frame, fg_color="transparent")
             row.grid(row=index, column=0, sticky="ew", pady=3)
             row.grid_columnconfigure(1, weight=1)
@@ -401,7 +410,7 @@ class SettingsMixin:
                 row,
                 text="Block",
                 width=76,
-                command=lambda rule_index=index: self._toggle_app_block_rule(rule_index),
+                command=lambda executable=path: self._toggle_app_block_rule(executable),
                 text_color=COLORS["text_secondary"],
                 progress_color=COLORS["accent"],
             )
@@ -410,20 +419,12 @@ class SettingsMixin:
             check.grid(row=0, column=0, padx=(4, 8))
             ctk.CTkLabel(
                 row,
-                text=path,
+                text=f"{app.name}\n{path}",
                 anchor="w",
                 justify="left",
                 wraplength=540,
                 text_color=COLORS["text_secondary"],
             ).grid(row=0, column=1, sticky="ew", padx=4)
-            themed_button(
-                row,
-                text="Remove",
-                width=72,
-                command=lambda rule_index=index: self._remove_app_block_rule(rule_index),
-                fg_color=COLORS["control"],
-                hover_color=COLORS["control_hover"],
-            ).grid(row=0, column=2, padx=(8, 4))
 
     def _build_app_block(self) -> None:
         tab = SwipeScrollableFrame(
@@ -448,9 +449,10 @@ class SettingsMixin:
         ctk.CTkLabel(
             card,
             text=(
-                "Choose desktop applications that must stay unavailable during a "
-                "focus session. A blocked app is minimized whenever it becomes active "
-                "until its rule or this switch is turned off."
+                "Installed desktop applications are listed below. Turn on Block "
+                "for any app that must stay unavailable during a focus session. "
+                "A blocked app is minimized whenever it becomes active until its "
+                "rule or this switch is turned off."
             ),
             justify="left",
             wraplength=700,
@@ -478,12 +480,13 @@ class SettingsMixin:
         self.app_block_rules_frame.grid(row=3, column=0, sticky="ew", padx=18, pady=8)
         themed_button(
             card,
-            text="Choose .exe to block",
-            command=self._choose_blocked_app,
+            text="Refresh installed applications",
+            command=self._refresh_installed_apps,
             fg_color=COLORS["control"],
             hover_color=COLORS["control_hover"],
         ).grid(row=4, column=0, sticky="ew", padx=18, pady=(8, 18))
-        self._render_app_block_rules()
+        self._installed_apps: list[InstalledApp] = []
+        self._refresh_installed_apps()
 
 
     def _apply_timer_settings(self) -> bool:
