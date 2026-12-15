@@ -198,7 +198,11 @@ class WindowTracker:
             self._instagram_reels_blocker_enabled = instagram_enabled
             self._last_reported_title = None
 
-    def set_app_block(self, enabled: bool, executable_paths: Sequence[str]) -> None:
+    def set_app_block(
+        self,
+        enabled: bool,
+        executable_paths: Sequence[str],
+    ) -> None:
         """Configure executable rules that are minimized during focus."""
         if not isinstance(enabled, bool):
             raise TypeError("enabled must be a bool")
@@ -206,12 +210,13 @@ class WindowTracker:
             executable_paths, (str, bytes)
         ):
             raise TypeError("executable_paths must be a sequence")
+        normalized = tuple(
+            path.strip() for path in executable_paths
+            if isinstance(path, str) and path.strip()
+        )
         with self._lock:
             self._app_block_enabled = enabled
-            self._app_block_rules = tuple(
-                path.strip() for path in executable_paths
-                if isinstance(path, str) and path.strip()
-            )
+            self._app_block_rules = normalized
             self._last_reported_title = None
 
     @classmethod
@@ -531,6 +536,7 @@ class WindowTracker:
             youtube_shorts_blocker_enabled,
             instagram_reels_blocker_enabled,
         )
+
         app_blocked = app_block_enabled and any(
             self._same_executable_path(executable_path, path)
             for path in app_block_rules

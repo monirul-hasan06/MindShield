@@ -1399,7 +1399,11 @@ class DatabaseHandler:
         """Return persisted desktop application block rules."""
         with closing(self._connect()) as connection, connection:
             rows = connection.execute(
-                "SELECT id, executable_path, enabled FROM app_block_rules ORDER BY id"
+                """
+                SELECT id, executable_path, enabled
+                FROM app_block_rules
+                ORDER BY id
+                """
             ).fetchall()
         return [
             AppBlockRule(
@@ -1419,19 +1423,24 @@ class DatabaseHandler:
         for rule in rules:
             if not isinstance(rule, tuple) or len(rule) != 2:
                 raise ValueError("Each application rule must have two values")
-            path, enabled = rule
-            if not isinstance(path, str) or not path.strip():
+            executable_path, enabled = rule
+            if not isinstance(executable_path, str) or not executable_path.strip():
                 raise ValueError("Application paths must be non-empty strings")
             if not isinstance(enabled, bool):
                 raise TypeError("Application enabled flags must be bool values")
-            path = path.strip()
-            if path.casefold() not in seen:
+            path = executable_path.strip()
+            key = path.casefold()
+            if key not in seen:
                 normalized.append((path, int(enabled)))
-                seen.add(path.casefold())
+                seen.add(key)
+
         with closing(self._connect()) as connection, connection:
             connection.execute("DELETE FROM app_block_rules")
             connection.executemany(
-                "INSERT INTO app_block_rules (executable_path, enabled) VALUES (?, ?)",
+                """
+                INSERT INTO app_block_rules (executable_path, enabled)
+                VALUES (?, ?)
+                """,
                 normalized,
             )
 
