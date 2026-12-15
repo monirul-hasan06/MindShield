@@ -76,6 +76,15 @@ class AppBlockRule:
 
 
 @dataclass(frozen=True)
+class AppUsageSummary:
+    """Daily foreground usage for one application."""
+
+    app_name: str
+    executable_path: str
+    duration_seconds: int
+
+
+@dataclass(frozen=True)
 class ProductivitySummary:
     """Recorded work and completed-break time for a selected date range."""
 
@@ -117,7 +126,7 @@ class DatabaseHandler:
         {"title", "process", "path", "accessible"}
     )
     MATCH_MODES = frozenset({"contains", "token"})
-    SCHEMA_VERSION = 5
+    SCHEMA_VERSION = 6
     MAX_BACKUP_DATABASE_BYTES = 512 * 1024 * 1024
     EFFECTIVE_WORK_SECONDS_SQL = (
         "CASE WHEN COALESCE(duration_seconds, 0) > 0 "
@@ -446,6 +455,9 @@ class DatabaseHandler:
             if version < 5:
                 self._migrate_to_v5(connection)
                 self._store_schema_version(connection, 5)
+            if version < 6:
+                self._migrate_to_v6(connection)
+                self._store_schema_version(connection, 6)
 
     @staticmethod
     def _current_schema_version(connection: sqlite3.Connection) -> int:
@@ -609,6 +621,25 @@ class DatabaseHandler:
                 enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
             )
             """
+        )
+
+    @staticmethod
+    def _migrate_to_v6(connection: sqlite3.Connection) -> None:
+        """Store daily foreground application usage."""
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_usage_daily (
+                date TEXT NOT NULL,
+                app_name TEXT NOT NULL,
+                executable_path TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL CHECK (duration_seconds >= 0),
+                PRIMARY KEY (date, executable_path)
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_app_usage_daily_date "
+            "ON app_usage_daily(date)"
         )
 
     @staticmethod
@@ -1443,6 +1474,67 @@ class DatabaseHandler:
                 """,
                 normalized,
             )
+
+    def add_app_usage(
+        self,
+        usage_date: date,
+        app_name: str,
+        executable_path: str,
+        duration_seconds: int,
+    ) -> None:
+        """Add foreground seconds to an application's daily usage."""
+        if not isinstance(usage_date, date) or isinstance(usage_date, datetime):
+            raise TypeError("usage_date must be a date")
+        if not isinstance(app_name, str) or not app_name.strip():
+            raise ValueError("app_name must be non-empty text")
+        if not isinstance(executable_path, str) or not executable_path.strip():
+            raise ValueError("executable_path must be non-empty text")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int):
+            raise TypeError("duration_seconds must be an integer")
+        if duration_seconds <= 0:
+            return
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                """
+                INSERT INTO app_usage_daily
+                    (date, app_name, executable_path, duration_seconds)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(date, executable_path) DO UPDATE SET
+                    app_name = excluded.app_name,
+                    duration_seconds = app_usage_daily.duration_seconds
+                        + excluded.duration_seconds
+                """,
+                (
+                    usage_date.isoformat(),
+                    app_name.strip(),
+                    executable_path.strip(),
+                    duration_seconds,
+                ),
+            )
+
+    def get_app_usage(self, usage_date: date | None = None) -> list[AppUsageSummary]:
+        """Return foreground application usage for a day, greatest first."""
+        selected_date = usage_date or date.today()
+        if not isinstance(selected_date, date) or isinstance(selected_date, datetime):
+            raise TypeError("usage_date must be a date")
+        with closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                """
+                SELECT app_name, executable_path, duration_seconds
+                FROM app_usage_daily
+                WHERE date = ?
+                ORDER BY duration_seconds DESC, app_name COLLATE NOCASE
+                """,
+                (selected_date.isoformat(),),
+            ).fetchall()
+        return [
+            AppUsageSummary(
+                app_name=str(row["app_name"]),
+                executable_path=str(row["executable_path"]),
+                duration_seconds=int(row["duration_seconds"]),
+            )
+            for row in rows
+        ]
 
     def get_productivity_summary(
         self,
