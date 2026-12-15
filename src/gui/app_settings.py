@@ -28,6 +28,7 @@ class AppSettings:
     facebook_video_blocker_enabled: bool = False
     youtube_shorts_blocker_enabled: bool = False
     instagram_reels_blocker_enabled: bool = False
+    app_block_enabled: bool = False
     appearance_mode: str = "dark"
     text_size: str = "Default"
     reduced_motion: bool = False
@@ -96,6 +97,9 @@ def load_app_settings(database: DatabaseHandler) -> AppSettings:
     )
     settings.instagram_reels_blocker_enabled = _bool_setting(
         database, "instagram_reels_blocker_enabled", False, warnings
+    )
+    settings.app_block_enabled = _bool_setting(
+        database, "app_block_enabled", False, warnings
     )
     settings.appearance_mode = _choice(
         database,

@@ -95,6 +95,8 @@ class WindowTracker:
         self._focus_guard_enabled = False
         self._focus_app_path = ""
         self._focus_guard_rules: tuple[tuple[str, str], ...] = ()
+        self._app_block_enabled = False
+        self._app_block_rules: tuple[str, ...] = ()
         self._suppress_distractions = suppress_distractions
         self._facebook_video_blocker_enabled = False
         self._youtube_shorts_blocker_enabled = False
@@ -195,6 +197,27 @@ class WindowTracker:
             self._facebook_video_blocker_enabled = facebook_enabled
             self._youtube_shorts_blocker_enabled = youtube_enabled
             self._instagram_reels_blocker_enabled = instagram_enabled
+            self._last_reported_title = None
+
+    def set_app_block(
+        self,
+        enabled: bool,
+        executable_paths: Sequence[str],
+    ) -> None:
+        """Configure executable rules that are minimized during focus."""
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        if not isinstance(executable_paths, Sequence) or isinstance(
+            executable_paths, (str, bytes)
+        ):
+            raise TypeError("executable_paths must be a sequence")
+        normalized = tuple(
+            path.strip() for path in executable_paths
+            if isinstance(path, str) and path.strip()
+        )
+        with self._lock:
+            self._app_block_enabled = enabled
+            self._app_block_rules = normalized
             self._last_reported_title = None
 
     @classmethod
@@ -449,6 +472,8 @@ class WindowTracker:
             focus_guard_enabled = self._focus_guard_enabled
             focus_app_path = self._focus_app_path
             focus_guard_rules = self._focus_guard_rules
+            app_block_enabled = self._app_block_enabled
+            app_block_rules = self._app_block_rules
             facebook_video_blocker_enabled = self._facebook_video_blocker_enabled
             youtube_shorts_blocker_enabled = self._youtube_shorts_blocker_enabled
             instagram_reels_blocker_enabled = self._instagram_reels_blocker_enabled
@@ -469,11 +494,11 @@ class WindowTracker:
             if focus_guard_enabled
             else work_zone_rules
         )
-        needs_process_name = focus_guard_enabled or any(
+        needs_process_name = focus_guard_enabled or app_block_enabled or any(
             match_type in ("any", "process")
             for match_type, _pattern, *_rest in matching_rules
         )
-        needs_executable_path = focus_guard_enabled or any(
+        needs_executable_path = focus_guard_enabled or app_block_enabled or any(
             match_type in ("any", "path")
             for match_type, _pattern, *_rest in matching_rules
         )
@@ -513,6 +538,11 @@ class WindowTracker:
             instagram_reels_blocker_enabled,
         )
 
+        app_blocked = app_block_enabled and any(
+            self._same_executable_path(executable_path, path)
+            for path in app_block_rules
+        )
+
         zone_matches = self._matches_work_zone_rules(
             work_zone_rules,
             title,
@@ -538,6 +568,11 @@ class WindowTracker:
         with self._lock:
             if self._manual_break:
                 self._last_reported_title = None
+            elif app_blocked:
+                suppress = True
+                if title != self._last_reported_title:
+                    self._last_reported_title = title
+                    callback = self.on_distraction_detected
             elif short_video_blocked:
                 suppress = True
                 if title != self._last_reported_title:

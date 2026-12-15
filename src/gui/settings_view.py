@@ -330,6 +330,161 @@ class SettingsMixin:
             )
         )
 
+    def _toggle_app_block(self) -> None:
+        enabled = self.app_block_switch.get() in (True, 1, "on")
+        try:
+            self.database.set_settings(
+                {"app_block_enabled": "true" if enabled else "false"}
+            )
+            self.window_tracker.set_app_block(
+                enabled,
+                [path for path, rule_enabled in self._app_block_rules if rule_enabled],
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.app_block_switch.select() if self._app_block_enabled else self.app_block_switch.deselect()
+            self.status_label.configure(text=f"Could not update app blocking: {error}")
+            return
+        self._app_block_enabled = enabled
+        self.status_label.configure(
+            text=("Desktop app blocking enabled." if enabled else "Desktop app blocking disabled.")
+        )
+
+    def _choose_blocked_app(self) -> None:
+        selected_path = filedialog.askopenfilename(
+            parent=self,
+            title="Choose an application to block",
+            filetypes=[("Windows applications", "*.exe")],
+        )
+        if not selected_path:
+            return
+        executable_path = str(Path(selected_path).resolve())
+        if any(path.casefold() == executable_path.casefold() for path, _ in self._app_block_rules):
+            self.status_label.configure(text="That application is already listed.")
+            return
+        self._app_block_rules.append((executable_path, True))
+        self._save_app_block_rules("Blocked application added.")
+
+    def _toggle_app_block_rule(self, index: int) -> None:
+        path, enabled = self._app_block_rules[index]
+        self._app_block_rules[index] = (path, not enabled)
+        self._save_app_block_rules("Blocked application setting saved.")
+
+    def _remove_app_block_rule(self, index: int) -> None:
+        del self._app_block_rules[index]
+        self._save_app_block_rules("Blocked application removed.")
+
+    def _save_app_block_rules(self, message: str) -> None:
+        try:
+            self.database.save_app_block_rules(self._app_block_rules)
+            stored_rules = self.database.get_app_block_rules()
+            self._app_block_rules = [
+                (rule.executable_path, rule.enabled) for rule in stored_rules
+            ]
+            self.window_tracker.set_app_block(
+                self._app_block_enabled,
+                [path for path, enabled in self._app_block_rules if enabled],
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(text=f"Could not save app blocking: {error}")
+            return
+        self._render_app_block_rules()
+        self.status_label.configure(text=message)
+
+    def _render_app_block_rules(self) -> None:
+        for child in self.app_block_rules_frame.winfo_children():
+            child.destroy()
+        for index, (path, enabled) in enumerate(self._app_block_rules):
+            row = ctk.CTkFrame(self.app_block_rules_frame, fg_color="transparent")
+            row.grid(row=index, column=0, sticky="ew", pady=3)
+            row.grid_columnconfigure(1, weight=1)
+            check = ctk.CTkCheckBox(
+                row,
+                text="Block",
+                width=76,
+                command=lambda rule_index=index: self._toggle_app_block_rule(rule_index),
+                text_color=COLORS["text_secondary"],
+                progress_color=COLORS["accent"],
+            )
+            if enabled:
+                check.select()
+            check.grid(row=0, column=0, padx=(4, 8))
+            ctk.CTkLabel(
+                row,
+                text=path,
+                anchor="w",
+                justify="left",
+                wraplength=540,
+                text_color=COLORS["text_secondary"],
+            ).grid(row=0, column=1, sticky="ew", padx=4)
+            themed_button(
+                row,
+                text="Remove",
+                width=72,
+                command=lambda rule_index=index: self._remove_app_block_rule(rule_index),
+                fg_color=COLORS["control"],
+                hover_color=COLORS["control_hover"],
+            ).grid(row=0, column=2, padx=(8, 4))
+
+    def _build_app_block(self) -> None:
+        tab = SwipeScrollableFrame(
+            self.app_block_tab,
+            reduced_motion=self._reduced_motion,
+            fg_color="transparent",
+        )
+        tab.grid(row=0, column=0, sticky="nsew")
+        self.app_block_tab.grid_columnconfigure(0, weight=1)
+        self.app_block_tab.grid_rowconfigure(0, weight=1)
+        tab.grid_columnconfigure(0, weight=1)
+
+        card = glass_frame(tab)
+        card.grid(row=0, column=0, sticky="ew", padx=24, pady=24)
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            card,
+            text="Desktop app blocking",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=0, column=0, sticky="w", padx=18, pady=(18, 6))
+        ctk.CTkLabel(
+            card,
+            text=(
+                "Choose desktop applications that must stay unavailable during a "
+                "focus session. A blocked app is minimized whenever it becomes active "
+                "until its rule or this switch is turned off."
+            ),
+            justify="left",
+            wraplength=700,
+            text_color=COLORS["text_muted"],
+        ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
+        self.app_block_switch = ctk.CTkSwitch(
+            card,
+            text="Enable desktop app blocking during focus sessions",
+            command=self._toggle_app_block,
+            progress_color=COLORS["accent"],
+        )
+        if self._app_block_enabled:
+            self.app_block_switch.select()
+        self.app_block_switch.grid(row=2, column=0, sticky="w", padx=18, pady=8)
+        self.app_block_rules_frame = SwipeScrollableFrame(
+            card,
+            height=180,
+            reduced_motion=self._reduced_motion,
+            fg_color=COLORS["app_background"],
+            corner_radius=12,
+            border_width=1,
+            border_color=COLORS["glass_border"],
+        )
+        self.app_block_rules_frame.grid_columnconfigure(0, weight=1)
+        self.app_block_rules_frame.grid(row=3, column=0, sticky="ew", padx=18, pady=8)
+        themed_button(
+            card,
+            text="Choose .exe to block",
+            command=self._choose_blocked_app,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=4, column=0, sticky="ew", padx=18, pady=(8, 18))
+        self._render_app_block_rules()
+
 
     def _apply_timer_settings(self) -> bool:
         try:
