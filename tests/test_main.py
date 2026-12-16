@@ -5,6 +5,7 @@ import main
 
 
 class ApplicationStartupTests(unittest.TestCase):
+    @patch("main.SingleInstance")
     @patch("main.TrayManager")
     @patch("main.MainWindow")
     @patch("main.WindowTracker")
@@ -17,7 +18,9 @@ class ApplicationStartupTests(unittest.TestCase):
         _window_tracker: Mock,
         main_window: Mock,
         tray_manager: Mock,
+        single_instance: Mock,
     ) -> None:
+        single_instance.return_value.acquired = True
         app = main_window.return_value
         database = database_handler.return_value
 

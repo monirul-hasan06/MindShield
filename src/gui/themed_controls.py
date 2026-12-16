@@ -1,11 +1,11 @@
 """Theme-aware constructors for interactive controls."""
 
-import time
 from typing import Any
 
 import customtkinter as ctk
 
 from src.gui.theme import COLORS
+from src.gui.animation import AnimationRunner
 
 
 def glass_frame(master: Any, **kwargs: Any) -> ctk.CTkFrame:
@@ -50,35 +50,19 @@ def animate_progress_bar(
 ) -> None:
     """Ease a progress bar to a new value and cancel its previous animation."""
     target = min(1.0, max(0.0, target))
-    previous = getattr(progress_bar, "_mindshield_progress_after_id", None)
-    if previous is not None:
-        try:
-            host.after_cancel(previous)
-        except Exception:
-            pass
-        progress_bar._mindshield_progress_after_id = None
-
-    if reduced_motion:
-        progress_bar.set(target)
-        return
-
+    runner = getattr(progress_bar, "_mindshield_progress_runner", None)
+    if not isinstance(runner, AnimationRunner):
+        runner = AnimationRunner(host)
+        progress_bar._mindshield_progress_runner = runner
     start = float(progress_bar.get())
-    started_at = time.monotonic()
-
-    def advance() -> None:
-        if not progress_bar.winfo_exists():
-            progress_bar._mindshield_progress_after_id = None
-            return
-        progress = min(1.0, (time.monotonic() - started_at) / 0.24)
-        eased = 1 - (1 - progress) ** 3
-        progress_bar.set(start + (target - start) * eased)
-        if progress >= 1.0:
-            progress_bar.set(target)
-            progress_bar._mindshield_progress_after_id = None
-            return
-        progress_bar._mindshield_progress_after_id = host.after(16, advance)
-
-    advance()
+    runner.run(
+        duration_ms=240,
+        reduced_motion=reduced_motion,
+        is_alive=progress_bar.winfo_exists,
+        update=lambda progress: progress_bar.set(
+            start + (target - start) * progress
+        ),
+    )
 
 
 class _AnimatedToggleFeedback:
@@ -91,8 +75,7 @@ class _AnimatedToggleFeedback:
         base_color: Any,
     ) -> None:
         self._reduced_motion = reduced_motion or self._master_reduced_motion(master)
-        self._feedback_after_id: str | None = None
-        self._feedback_step = 0
+        self._feedback_runner = AnimationRunner(self)
         self._feedback_base_color = base_color
         self._feedback_color_option = "progress_color"
 
@@ -109,43 +92,29 @@ class _AnimatedToggleFeedback:
     def _animate_toggle_feedback(self) -> None:
         if self._motion_reduced():
             return
-        if self._feedback_after_id is not None:
-            try:
-                self.after_cancel(self._feedback_after_id)
-            except Exception:
-                pass
-        self._feedback_step = 0
-        self._feedback_tick()
+        self._feedback_runner.run(
+            duration_ms=225,
+            reduced_motion=self._motion_reduced(),
+            is_alive=self.winfo_exists,
+            update=self._apply_feedback,
+        )
 
-    def _feedback_tick(self) -> None:
-        if not self.winfo_exists() or self._motion_reduced():
-            self._feedback_after_id = None
-            return
+    def _apply_feedback(self, progress: float) -> None:
         self.configure(
             **{
                 self._feedback_color_option: (
-                COLORS["hero_border"]
-                if self._feedback_step < 3
-                else self._feedback_base_color
+                    COLORS["hero_border"]
+                    if progress < 0.6
+                    else self._feedback_base_color
                 )
             }
         )
-        self._feedback_step += 1
-        if self._feedback_step >= 5:
-            self._feedback_after_id = None
-            return
-        self._feedback_after_id = self.after(45, self._feedback_tick)
 
     def _motion_reduced(self) -> bool:
         return self._reduced_motion or self._master_reduced_motion(self.master)
 
     def _destroy_toggle_feedback(self) -> None:
-        if self._feedback_after_id is not None:
-            try:
-                self.after_cancel(self._feedback_after_id)
-            except Exception:
-                pass
-            self._feedback_after_id = None
+        self._feedback_runner.destroy()
 
 
 class AnimatedSwitch(_AnimatedToggleFeedback, ctk.CTkSwitch):

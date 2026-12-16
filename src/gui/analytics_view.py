@@ -6,6 +6,7 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import tkinter as tk
@@ -37,6 +38,17 @@ from src.gui.user_text import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def best_focus_day(
+    weekly_logs: Sequence[tuple[str, int]],
+) -> tuple[str, int] | None:
+    """Return the busiest day in a complete week, or ``None`` when empty."""
+    if len(weekly_logs) != 7:
+        raise ValueError("A weekly summary needs exactly seven days")
+    best = max(weekly_logs, key=lambda item: item[1])
+    return best if best[1] > 0 else None
+
 
 class AnalyticsMixin:
     """Profile, history, and analytics tab."""

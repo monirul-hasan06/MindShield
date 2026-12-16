@@ -12,6 +12,19 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from zipfile import BadZipFile
 
+try:
+    import winsound
+except ImportError:  # pragma: no cover - used on non-Windows development hosts
+    class _WinSoundFallback:
+        MB_ICONASTERISK = 0
+        MB_OK = 0
+
+        @staticmethod
+        def MessageBeep(_sound: int | None = None) -> None:
+            return None
+
+    winsound = _WinSoundFallback()
+
 import customtkinter as ctk
 import sqlcipher3.dbapi2 as sqlite3
 
@@ -32,6 +45,16 @@ from src.gui.user_text import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def play_break_chime(enabled: bool, *, ending: bool) -> None:
+    """Play the system chime when break audio feedback is enabled."""
+    if not enabled:
+        return
+    winsound.MessageBeep(
+        winsound.MB_ICONASTERISK if ending else winsound.MB_OK
+    )
+
 
 class SessionControllerMixin:
     """Focus timer, breaks, and activity recording."""

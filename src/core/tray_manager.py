@@ -11,6 +11,18 @@ import pystray
 from PIL import Image, ImageDraw
 
 
+def tray_status_text(today_minutes: int, streak_days: int) -> str:
+    """Format the compact status shown by the tray integration."""
+    if isinstance(today_minutes, bool) or not isinstance(today_minutes, int):
+        raise TypeError("today_minutes must be an integer")
+    if isinstance(streak_days, bool) or not isinstance(streak_days, int):
+        raise TypeError("streak_days must be an integer")
+    if today_minutes < 0 or streak_days < 0:
+        raise ValueError("tray status values cannot be negative")
+    streak_label = "day" if streak_days == 1 else "days"
+    return f"Today: {today_minutes} min · Streak: {streak_days} {streak_label}"
+
+
 class TrayWindow(Protocol):
     """Tk window operations used by the tray manager."""
 
