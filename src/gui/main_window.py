@@ -198,6 +198,8 @@ class MainWindow(
         self._progress_animation_target = 1.0
         self._progress_animation_step = 0
         self._timer_progress_value = 1.0
+        self._countdown_pulse_after_id: str | None = None
+        self._countdown_pulse_step = 0
         self._pending_work_segments: list[tuple[int, str, datetime | None]] = []
         self._status_error_until = 0.0
         self._hotkey_listener: GlobalHotkeyListener | None = None
@@ -529,6 +531,7 @@ class MainWindow(
                 except tk.TclError:
                     pass
                 self._progress_animation_after_id = None
+            self._stop_countdown_pulse()
             self.timer_manager.stop(timeout=1)
             self.window_tracker.stop(timeout=1)
             self.app_usage_tracker.stop(timeout=1)

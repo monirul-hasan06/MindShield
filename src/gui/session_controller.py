@@ -506,6 +506,12 @@ class SessionControllerMixin:
             text=phase_labels.get(state, "FOCUS SESSION"),
             text_color=phase_colors.get(state, COLORS["highlight"]),
         )
+        set_countdown_pulse = getattr(self, "_set_countdown_pulse", None)
+        if callable(set_countdown_pulse):
+            set_countdown_pulse(
+                state,
+                phase_colors.get(state, COLORS["highlight"]),
+            )
         self.timer_progress.configure(
             progress_color=(
                 COLORS["success"]
@@ -568,6 +574,69 @@ class SessionControllerMixin:
         if self._overlay is not None and self._overlay.winfo_exists():
             self._overlay.set_paused(state == "break_paused")
         self._update_countdown(remaining_seconds)
+
+
+    @staticmethod
+    def _blend_color(first: str, second: str, amount: float) -> str:
+        """Blend two hex colors for the low-cost countdown breathing cue."""
+        amount = min(1.0, max(0.0, amount))
+        channels = [
+            round(
+                int(first[index : index + 2], 16) * (1 - amount)
+                + int(second[index : index + 2], 16) * amount
+            )
+            for index in (1, 3, 5)
+        ]
+        return "#%02x%02x%02x" % tuple(channels)
+
+
+    def _set_countdown_pulse(
+        self,
+        state: str,
+        phase_color: tuple[str, str],
+    ) -> None:
+        """Start or stop a gentle countdown pulse when a timer phase changes."""
+        self._stop_countdown_pulse()
+        if self._reduced_motion or state not in ("work", "break", "manual_break"):
+            self.countdown_label.configure(text_color=phase_color)
+            return
+
+        self._countdown_pulse_step = 0
+        self._countdown_pulse_colors = phase_color
+        self._countdown_pulse_targets = (
+            ("#c4b5fd", "#a78bfa")
+            if state == "work"
+            else ("#6ee7b7", "#a7f3d0")
+        )
+        self._pulse_countdown()
+
+
+    def _pulse_countdown(self) -> None:
+        if self._closing or self._reduced_motion:
+            self._countdown_pulse_after_id = None
+            return
+        progress = (math.sin(self._countdown_pulse_step / 10) + 1) / 2
+        colors = tuple(
+            self._blend_color(base, target, progress * 0.45)
+            for base, target in zip(
+                self._countdown_pulse_colors,
+                self._countdown_pulse_targets,
+                strict=True,
+            )
+        )
+        self.countdown_label.configure(text_color=colors)
+        self._countdown_pulse_step = (self._countdown_pulse_step + 1) % 63
+        self._countdown_pulse_after_id = self.after(80, self._pulse_countdown)
+
+
+    def _stop_countdown_pulse(self) -> None:
+        after_id = getattr(self, "_countdown_pulse_after_id", None)
+        if after_id is not None:
+            try:
+                self.after_cancel(after_id)
+            except tk.TclError:
+                pass
+            self._countdown_pulse_after_id = None
 
 
     def _advance_timer_progress(self) -> None:
