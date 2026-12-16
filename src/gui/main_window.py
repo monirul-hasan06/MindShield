@@ -32,7 +32,7 @@ from src.gui.session_controller import SessionControllerMixin
 from src.gui.settings_view import SettingsMixin
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING, install_glass_theme
-from src.gui.themed_controls import glass_frame, themed_option_menu
+from src.gui.themed_controls import AnimatedButton, glass_frame, themed_option_menu
 from src.gui.window_effects import apply_glass_material
 from src.gui.user_text import (
     get_next_greeting_change,
@@ -358,7 +358,7 @@ class MainWindow(
         nav_holder = ctk.CTkFrame(sidebar, fg_color="transparent")
         nav_holder.grid(row=2, column=0, sticky="new", padx=10)
         for name, label in nav_names:
-            button = ctk.CTkButton(
+            button = AnimatedButton(
                 nav_holder,
                 text=label,
                 anchor="w",

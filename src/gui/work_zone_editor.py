@@ -23,7 +23,7 @@ from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import themed_button, themed_option_menu
+from src.gui.themed_controls import animated_checkbox, themed_button, themed_option_menu
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -197,7 +197,7 @@ class WorkZoneEditorMixin:
             row = ctk.CTkFrame(self.profile_rules_frame, fg_color="transparent")
             row.grid(row=index, column=0, sticky="ew", pady=3)
             row.grid_columnconfigure(1, weight=1)
-            enabled_checkbox = ctk.CTkCheckBox(
+            enabled_checkbox = animated_checkbox(
                 row,
                 text="Enabled",
                 width=88,
