@@ -87,6 +87,13 @@ class _SectionNav:
                     else COLORS["sidebar_hover"]
                 ),
             )
+            # CustomTkinter can defer redraws for widgets inside a themed
+            # container. Force the selected red surface to repaint immediately
+            # after a navigation click.
+            try:
+                button.update_idletasks()
+            except (AttributeError, tk.TclError):
+                pass
 
 
 class MainWindow(
