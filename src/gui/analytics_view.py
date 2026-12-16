@@ -27,6 +27,7 @@ from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
 from src.gui.themed_controls import (
     animate_progress_bar,
     glass_frame,
+    metric_card,
     themed_button,
     themed_option_menu,
 )
@@ -352,21 +353,8 @@ class AnalyticsMixin:
         row: int,
         column: int,
     ) -> ctk.CTkLabel:
-        card = glass_frame(parent)
+        card, value_label = metric_card(parent, title, value, accent=COLORS["accent"])
         card.grid(row=row, column=column, sticky="ew", padx=24, pady=24)
-        ctk.CTkLabel(
-            card,
-            text=title,
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=COLORS["text_muted"],
-        ).pack(anchor="w", padx=18, pady=(18, 4))
-        value_label = ctk.CTkLabel(
-            card,
-            text=value,
-            font=ctk.CTkFont(size=30, weight="bold"),
-            text_color=COLORS["text_emphasis"],
-        )
-        value_label.pack(anchor="w", padx=18, pady=(0, 18))
         return value_label
 
 

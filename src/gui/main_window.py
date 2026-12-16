@@ -447,13 +447,12 @@ class MainWindow(
             font=ctk.CTkFont(size=15, weight="bold"),
             text_color=COLORS["sidebar_text"],
         ).grid(row=1, column=0, pady=(0, 16))
-
         nav_names = (
-            ("Dashboard", "Overview"),
-            ("Profile & Analytics", "Analytics"),
-            ("Digital Wellbeing", "Digital Wellbeing"),
-            ("Social Blocking", "Social Blocking"),
-            ("App Block", "App Lock"),
+            ("Dashboard", "Today"),
+            ("Profile & Analytics", "Insights"),
+            ("Digital Wellbeing", "Wellbeing"),
+            ("Social Blocking", "Web rules"),
+            ("App Block", "App rules"),
             ("Settings", "Settings"),
         )
         nav_buttons: dict[str, ctk.CTkButton] = {}

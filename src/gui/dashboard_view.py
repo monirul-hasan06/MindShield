@@ -130,7 +130,7 @@ class DashboardMixin:
         header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=22, pady=(8, 4))
         ctk.CTkLabel(
             header,
-            text="Overview",
+            text="Today",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=COLORS["text_muted"],
         ).pack(anchor="w")
@@ -143,6 +143,17 @@ class DashboardMixin:
         self.greeting_label.pack(anchor="w", pady=(2, 0))
         self.phase_label = status_chip(header, "FOCUS SESSION")
         self.phase_label.pack(anchor="w", pady=(4, 0))
+        privacy = ctk.CTkLabel(
+            header,
+            text="  Stored locally  •  No cloud sync  ",
+            fg_color=COLORS["control"],
+            text_color=COLORS["text_secondary"],
+            corner_radius=12,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            padx=8,
+            pady=4,
+        )
+        privacy.pack(anchor="w", pady=(8, 0))
         summary = ctk.CTkFrame(header, fg_color="transparent")
         summary.pack(fill="x", pady=(12, 2))
         for column in range(4):
@@ -161,13 +172,13 @@ class DashboardMixin:
         hero.grid(row=1, column=0, sticky="nsew", padx=(20, 8), pady=10)
         ctk.CTkLabel(
             hero,
-            text="Focus session",
+            text="Your next focused session",
             font=ctk.CTkFont(size=20, weight="bold"),
             text_color=COLORS["text_on_accent"],
         ).pack(anchor="w", padx=22, pady=(20, 4))
         ctk.CTkLabel(
             hero,
-            text="An automatic eye-care break follows each completed interval.",
+            text="Choose a work zone, set your intention, and begin.",
             text_color=("#ede9fe", "#ede9fe"),
             font=ctk.CTkFont(size=13),
             wraplength=420,
@@ -195,7 +206,7 @@ class DashboardMixin:
         focus_duration_row.pack(anchor="w", padx=22, pady=(0, 8))
         ctk.CTkLabel(
             focus_duration_row,
-            text="Interval",
+            text="Focus for",
             text_color=COLORS["text_on_accent"],
         ).pack(side="left", padx=(0, 8))
         self.focus_duration_entry = ctk.CTkEntry(
@@ -211,7 +222,7 @@ class DashboardMixin:
         apply_accessible_focus(self.focus_duration_entry)
         ctk.CTkLabel(
             focus_duration_row,
-            text="minutes (1-240)",
+            text="minutes",
             text_color=("#ede9fe", "#ede9fe"),
         ).pack(side="left", padx=(8, 0))
         self.work_zone_label = ctk.CTkLabel(

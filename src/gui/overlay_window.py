@@ -54,6 +54,7 @@ class OverlayWindow(ctk.CTkToplevel):
             raise TypeError("reduced_motion must be a bool")
 
         super().__init__(master)
+        self._initial_duration_seconds = break_duration_sec
         self._remaining_seconds = break_duration_sec
         self._deadline = time.monotonic() + break_duration_sec
         self._after_id: str | None = None
@@ -82,6 +83,12 @@ class OverlayWindow(ctk.CTkToplevel):
         shell.pack(fill="both", expand=True)
         content = ctk.CTkFrame(shell, fg_color="transparent")
         content.place(relx=0.5, rely=0.5, anchor="center")
+        ctk.CTkLabel(
+            content,
+            text="TAKE A MOMENT",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=COLORS["text_muted"],
+        ).pack(pady=(18, 4))
         self.message_label = ctk.CTkLabel(
             content,
             text=message,
@@ -98,6 +105,15 @@ class OverlayWindow(ctk.CTkToplevel):
             text_color=COLORS["highlight"],
         )
         self.countdown_label.pack(pady=(0, 24))
+        self.break_progress = ctk.CTkProgressBar(
+            content,
+            width=360,
+            height=8,
+            progress_color=COLORS["highlight"],
+            fg_color=COLORS["control"],
+        )
+        self.break_progress.set(1)
+        self.break_progress.pack(fill="x", padx=24, pady=(0, 20))
 
         actions = ctk.CTkFrame(content, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(0, 20))
@@ -186,6 +202,9 @@ class OverlayWindow(ctk.CTkToplevel):
             return
         remaining = max(0, math.ceil(self._deadline - time.monotonic()))
         self._remaining_seconds = remaining
+        self.break_progress.set(
+            self._remaining_seconds / max(1, self._initial_duration_seconds)
+        )
         unit = "second" if remaining == 1 else "seconds"
         self.countdown_label.configure(text=f"{remaining} {unit} remaining")
 

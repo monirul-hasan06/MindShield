@@ -4,7 +4,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from src.gui.theme import COLORS, CORNER_RADIUS, MIN_CONTROL_HEIGHT
+from src.gui.theme import COLORS, CORNER_RADIUS, MIN_CONTROL_HEIGHT, TYPOGRAPHY
 from src.gui.animation import AnimationRunner
 
 
@@ -64,14 +64,14 @@ def section_header(
     ctk.CTkLabel(
         header,
         text=title,
-        font=ctk.CTkFont(size=18, weight="bold"),
+        font=ctk.CTkFont(size=TYPOGRAPHY["section"], weight="bold"),
         text_color=COLORS["text_primary"],
     ).pack(anchor="w")
     if description:
         ctk.CTkLabel(
             header,
             text=description,
-            text_color=COLORS["text_muted"],
+            text_color=COLORS["text_secondary"],
             wraplength=640,
             justify="left",
         ).pack(anchor="w", pady=(4, 0))
@@ -86,10 +86,60 @@ def status_chip(master: Any, text: str) -> ctk.CTkLabel:
         fg_color=COLORS["segment_selected"],
         text_color=COLORS["text_on_accent"],
         corner_radius=CORNER_RADIUS["button"],
-        font=ctk.CTkFont(size=12, weight="bold"),
+        font=ctk.CTkFont(size=TYPOGRAPHY["caption"], weight="bold"),
         padx=10,
         pady=4,
     )
+
+
+def metric_card(
+    master: Any,
+    caption: str,
+    value: str = "—",
+    *,
+    accent: Any | None = None,
+) -> tuple[ctk.CTkFrame, ctk.CTkLabel]:
+    """Build a compact metric card with a consistent visual hierarchy."""
+    card = glass_frame(master, corner_radius=CORNER_RADIUS["card"])
+    if accent is not None:
+        ctk.CTkFrame(
+            card, width=4, height=42, fg_color=accent, corner_radius=2
+        ).pack(side="left", padx=(12, 0), pady=14)
+    content = ctk.CTkFrame(card, fg_color="transparent")
+    content.pack(fill="both", expand=True, padx=14, pady=12)
+    ctk.CTkLabel(
+        content,
+        text=caption.upper(),
+        font=ctk.CTkFont(size=TYPOGRAPHY["caption"], weight="bold"),
+        text_color=COLORS["text_muted"],
+    ).pack(anchor="w")
+    label = ctk.CTkLabel(
+        content,
+        text=value,
+        font=ctk.CTkFont(size=20, weight="bold"),
+        text_color=COLORS["text_primary"],
+    )
+    label.pack(anchor="w", pady=(3, 0))
+    return card, label
+
+
+def empty_state(master: Any, title: str, description: str) -> ctk.CTkFrame:
+    """Create a calm, readable empty state for data-driven panels."""
+    frame = ctk.CTkFrame(master, fg_color="transparent")
+    ctk.CTkLabel(
+        frame,
+        text=title,
+        font=ctk.CTkFont(size=16, weight="bold"),
+        text_color=COLORS["text_primary"],
+    ).pack(anchor="w")
+    ctk.CTkLabel(
+        frame,
+        text=description,
+        wraplength=520,
+        justify="left",
+        text_color=COLORS["text_muted"],
+    ).pack(anchor="w", pady=(4, 0))
+    return frame
 
 
 def apply_accessible_focus_tree(root: Any) -> None:
@@ -116,6 +166,12 @@ def apply_accessible_focus_tree(root: Any) -> None:
 def themed_button(master: Any, **kwargs: Any) -> ctk.CTkButton:
     foreground = kwargs.get("fg_color", COLORS["accent"])
     filled = foreground in (COLORS["accent"], COLORS["hero"], COLORS["break_card"])
+    if "hover_color" not in kwargs:
+        kwargs["hover_color"] = (
+            COLORS["break_hover"] if foreground == COLORS["break_card"]
+            else COLORS["accent_hover"] if foreground == COLORS["accent"]
+            else COLORS["control_hover"]
+        )
     kwargs.setdefault(
         "text_color",
         COLORS["text_on_accent"] if filled else COLORS["text_primary"],
