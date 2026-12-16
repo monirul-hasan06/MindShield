@@ -72,3 +72,6 @@ The output is `dist\MindShield`. Compile `MindShield.iss` with Inno Setup 6 to c
 
 1. Add additional user-interface translations as the English localization foundation expands.
 2. Add cross-device sync after preserving the app's local-only privacy model.
+
+
+Developed by Monirul Hasan Mithu
