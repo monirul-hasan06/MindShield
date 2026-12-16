@@ -59,6 +59,9 @@ The output is `dist\MindShield`. Compile `MindShield.iss` with Inno Setup 6 to c
 - Enable **Reduce motion** in Settings to use immediate scrolling and timer progress updates and to disable onboarding and break-overlay fades. It is off by default.
 - Press **Ctrl+Shift+Space** to pause or resume active work and breaks, including while the window is hidden in the system tray. The shortcut is ignored while a MindShield text field is focused. A second launch shows the window that is already running.
 - First-run onboarding asks for a name used in the Dashboard's time-of-day greeting. Its feature walkthrough can be skipped and replayed from Settings; you can update your name there as well. Break reminders can show the eye-care prompt, a stretch prompt, a hydration prompt, or no prompt.
+- Named focus presets can save an interval, eye-care break length, and optional work-zone profile. Recurring schedules can start a preset on selected weekdays at a 24-hour local time.
+- Desktop tray notifications can announce breaks, and the tray menu can pause/resume or stop work.
+- Session, break, and Digital Wellbeing CSV exports provide local reports; app usage is grouped into productive, entertainment/social, and other categories.
 - Session history can be filtered to the last 7 days, last 30 days, or all history, and searched by work-zone name. CSV export uses the same filters and includes only date, start time, duration in seconds, and work-zone name. Dashboard totals use those recorded seconds, and each saved segment keeps the time work actually started.
 - The productivity profile totals recorded work-segment time and completed manual or scheduled breaks. Paused time is excluded; active work is committed when paused, stopped, transitioned to a break, or explicitly exiting. Closing the window to the system tray keeps the session running; a crash or forced shutdown can still leave the current segment unrecorded. An invalid saved setting falls back to its default instead of blocking startup. Diagnostic logs are written to `%LOCALAPPDATA%\MindShield\mindshield.log`.
 - Use **Profile & Analytics → Reset Analytics** to clear saved focus totals, break history, and session history while keeping settings and work-zone profiles. MindShield asks for confirmation; active work restarts its tracked duration from zero, and an in-progress break remains tracked.
@@ -66,6 +69,5 @@ The output is `dist\MindShield`. Compile `MindShield.iss` with Inno Setup 6 to c
 
 ## Potential future improvements
 
-1. Add named focus presets for different routines.
-2. Expand break analytics to distinguish completed breaks from breaks ended early.
-3. Consider localization after the user-facing workflows are stable.
+1. Add additional user-interface translations as the English localization foundation expands.
+2. Add cross-device sync after preserving the app's local-only privacy model.

@@ -309,6 +309,26 @@ class AnalyticsMixin:
             text=f"Exported {exported_count} session(s) to {export_path}."
         )
 
+    def _export_break_history(self) -> None:
+        export_path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export MindShield break history",
+            defaultextension=".csv",
+            filetypes=[("CSV file", "*.csv"), ("All files", "*.*")],
+        )
+        if not export_path:
+            return
+        try:
+            exported_count = self.database.export_break_history_csv(export_path)
+        except (OSError, sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(
+                text=f"Could not export break history: {error}"
+            )
+            return
+        self.status_label.configure(
+            text=f"Exported {exported_count} break(s) to {export_path}."
+        )
+
 
     def _session_history_dates(self) -> tuple[date | None, date | None]:
         selected_range = self.history_range_menu.get()
@@ -516,6 +536,15 @@ class AnalyticsMixin:
             hover_color=COLORS["control_hover"],
         ).grid(
             row=5, column=0, columnspan=3, sticky="ew", padx=20, pady=(8, 18)
+        )
+        themed_button(
+            history_card,
+            text="Export Break History to CSV",
+            command=self._export_break_history,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(
+            row=6, column=0, columnspan=3, sticky="ew", padx=20, pady=(0, 18)
         )
 
         productivity_card = glass_frame(tab)

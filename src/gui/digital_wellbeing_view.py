@@ -11,10 +11,75 @@ import sqlcipher3.dbapi2 as sqlite3
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import COLORS
 from src.gui.themed_controls import glass_frame, themed_button
+from tkinter import filedialog
+
+
+def app_usage_category(app_name: str) -> str:
+    """Classify an application into a simple local wellbeing category."""
+    if not isinstance(app_name, str):
+        raise TypeError("app_name must be text")
+    name = app_name.casefold()
+    productive = (
+        "code",
+        "visual studio",
+        "devenv",
+        "excel",
+        "word",
+        "powerpnt",
+        "onenote",
+        "notepad",
+        "photoshop",
+        "premiere",
+        "illustrator",
+        "teams",
+        "outlook",
+    )
+    distracting = (
+        "chrome",
+        "firefox",
+        "edge",
+        "msedge",
+        "youtube",
+        "facebook",
+        "instagram",
+        "tiktok",
+        "twitter",
+        "discord",
+        "steam",
+        "spotify",
+    )
+    if any(marker in name for marker in productive):
+        return "Productive"
+    if any(marker in name for marker in distracting):
+        return "Entertainment / social"
+    return "Other"
 
 
 class DigitalWellbeingMixin:
     """Build and refresh today's foreground application usage dashboard."""
+
+    def _export_app_usage(self) -> None:
+        export_path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Export MindShield app usage",
+            defaultextension=".csv",
+            filetypes=[("CSV file", "*.csv"), ("All files", "*.*")],
+        )
+        if not export_path:
+            return
+        try:
+            exported_count = self.database.export_app_usage_csv(
+                export_path,
+                date.today(),
+            )
+        except (OSError, sqlite3.Error, TypeError, ValueError) as error:
+            self.digital_wellbeing_status.configure(
+                text=f"Could not export app usage: {error}"
+            )
+            return
+        self.digital_wellbeing_status.configure(
+            text=f"Exported {exported_count} app usage row(s)."
+        )
 
     def _format_screen_time(self, seconds: int) -> str:
         if seconds < 60:
@@ -74,6 +139,12 @@ class DigitalWellbeingMixin:
                     ).grid(row=1, column=0, sticky="ew", padx=(14, 6), pady=(0, 10))
                     ctk.CTkLabel(
                         row,
+                        text=app_usage_category(item.app_name),
+                        anchor="w",
+                        text_color=COLORS["accent"],
+                    ).grid(row=2, column=0, sticky="ew", padx=(14, 6), pady=(0, 10))
+                    ctk.CTkLabel(
+                        row,
                         text=self._format_screen_time(item.duration_seconds),
                         font=ctk.CTkFont(size=14, weight="bold"),
                         text_color=COLORS["accent"],
@@ -130,6 +201,13 @@ class DigitalWellbeingMixin:
             fg_color=COLORS["control"],
             hover_color=COLORS["control_hover"],
         ).grid(row=5, column=0, sticky="ew", padx=20, pady=(4, 20))
+        themed_button(
+            hero,
+            text="Export today's usage",
+            command=self._export_app_usage,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=6, column=0, sticky="ew", padx=20, pady=(4, 20))
 
         apps_card = glass_frame(tab)
         apps_card.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 24))

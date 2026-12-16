@@ -176,6 +176,8 @@ class MainWindow(
         self._appearance_mode = loaded_settings.appearance_mode
         self._text_size = loaded_settings.text_size
         self._reduced_motion = loaded_settings.reduced_motion
+        self._desktop_notifications = loaded_settings.desktop_notifications
+        self._locale = loaded_settings.locale
         ctk.set_appearance_mode(self._appearance_mode)
         ctk.set_widget_scaling(TEXT_SIZE_SCALING[self._text_size])
         self._work_started = False
@@ -282,6 +284,8 @@ class MainWindow(
                 TrayManager(
                     app_instance=self,
                     on_meeting_mode=self._start_meeting_break,
+                    on_toggle_pause=self._toggle_work_pause,
+                    on_stop=self._stop_work,
                     on_exit=self.destroy,
                 )
             )

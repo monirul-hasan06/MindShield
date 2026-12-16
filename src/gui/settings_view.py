@@ -43,6 +43,48 @@ logger = logging.getLogger(__name__)
 class SettingsMixin:
     """Settings tab and preference actions."""
 
+    def _save_locale(self, label: str) -> None:
+        locales = {"English": "en"}
+        locale = locales.get(label)
+        if locale is None:
+            self.locale_menu.set("English")
+            self.status_label.configure(text="Choose a supported language.")
+            return
+        try:
+            self.database.set_settings({"locale": locale})
+        except sqlite3.Error as error:
+            self.locale_menu.set("English")
+            self.status_label.configure(text=f"Could not save language: {error}")
+            return
+        self._locale = locale
+        self.status_label.configure(text="Language preference saved.")
+
+    def _save_desktop_notifications(self) -> None:
+        enabled = (
+            self.desktop_notifications_switch.get() is True
+            or self.desktop_notifications_switch.get() == 1
+            or self.desktop_notifications_switch.get() == "on"
+        )
+        try:
+            self.database.set_settings(
+                {"desktop_notifications": "true" if enabled else "false"}
+            )
+        except sqlite3.Error as error:
+            if getattr(self, "_desktop_notifications", True):
+                self.desktop_notifications_switch.select()
+            else:
+                self.desktop_notifications_switch.deselect()
+            self.status_label.configure(
+                text=f"Could not save desktop notifications: {error}"
+            )
+            return
+        self._desktop_notifications = enabled
+        self.status_label.configure(
+            text="Desktop notifications enabled."
+            if enabled
+            else "Desktop notifications disabled."
+        )
+
     def _reload_focus_schedules(self) -> None:
         if not hasattr(self, "schedule_menu"):
             return
@@ -1289,8 +1331,33 @@ class SettingsMixin:
         )
         overlay_card.grid_columnconfigure(0, weight=1)
 
+        notification_card = glass_frame(tab)
+        notification_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 16))
+        ctk.CTkLabel(
+            notification_card,
+            text="Desktop notifications",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 4))
+        ctk.CTkLabel(
+            notification_card,
+            text="Notify when breaks start and end.",
+            text_color=COLORS["text_muted"],
+        ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 8))
+        self.desktop_notifications_switch = animated_switch(
+            notification_card,
+            text="Enabled",
+            command=self._save_desktop_notifications,
+            text_color=COLORS["text_secondary"],
+        )
+        if getattr(self, "_desktop_notifications", True):
+            self.desktop_notifications_switch.select()
+        self.desktop_notifications_switch.grid(
+            row=2, column=0, sticky="w", padx=18, pady=(0, 16)
+        )
+
         appearance_card = glass_frame(tab)
-        appearance_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 16))
+        appearance_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             appearance_card,
             text="Appearance & text size",
@@ -1334,17 +1401,31 @@ class SettingsMixin:
         if self._reduced_motion:
             self.reduced_motion_switch.select()
         self.reduced_motion_switch.grid(
-            row=3,
+            row=4,
             column=0,
             columnspan=2,
             sticky="w",
             padx=18,
             pady=(8, 16),
         )
+        ctk.CTkLabel(
+            appearance_card,
+            text="Language",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=3, column=0, sticky="w", padx=18, pady=8)
+        self.locale_menu = themed_option_menu(
+            appearance_card,
+            values=["English"],
+            command=self._save_locale,
+            fg_color=COLORS["control"],
+            button_color=COLORS["control_hover"],
+        )
+        self.locale_menu.set("English")
+        self.locale_menu.grid(row=3, column=1, sticky="e", padx=18, pady=8)
         appearance_card.grid_columnconfigure(0, weight=1)
 
         privacy_card = glass_frame(tab)
-        privacy_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 12))
+        privacy_card.grid(row=10, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             privacy_card,
             text="Privacy & local data",
@@ -1404,7 +1485,7 @@ class SettingsMixin:
         privacy_card.grid_columnconfigure((0, 1), weight=1)
 
         profile_card = glass_frame(tab)
-        profile_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
+        profile_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 12))
         profile_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             profile_card,
@@ -1507,7 +1588,7 @@ class SettingsMixin:
         self._load_profile_editor(self._active_work_zone_profile)
 
         guard_card = glass_frame(tab)
-        guard_card.grid(row=10, column=0, sticky="ew", padx=24, pady=(0, 24))
+        guard_card.grid(row=11, column=0, sticky="ew", padx=24, pady=(0, 24))
         guard_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             guard_card,

@@ -33,5 +33,36 @@ class TrayManagerExitTests(unittest.TestCase):
         icon.stop.assert_called_once()
 
 
+class TrayManagerControlTests(unittest.TestCase):
+    def test_pause_resume_and_stop_dispatch_to_window(self) -> None:
+        window = Mock()
+        window.after.side_effect = lambda _delay, callback, *args: callback(*args)
+        icon = Mock()
+        pause = Mock()
+        stop = Mock()
+        with patch("src.core.tray_manager.pystray.Icon", return_value=icon):
+            manager = TrayManager(
+                window,
+                on_toggle_pause=pause,
+                on_stop=stop,
+            )
+
+        manager._toggle_pause()
+        manager._stop_work()
+
+        pause.assert_called_once_with()
+        stop.assert_called_once_with()
+
+    def test_notification_uses_tray_backend(self) -> None:
+        window = Mock()
+        icon = Mock()
+        with patch("src.core.tray_manager.pystray.Icon", return_value=icon):
+            manager = TrayManager(window)
+
+        manager.notify("MindShield", "Break started")
+
+        icon.notify.assert_called_once_with("Break started", "MindShield")
+
+
 if __name__ == "__main__":
     unittest.main()

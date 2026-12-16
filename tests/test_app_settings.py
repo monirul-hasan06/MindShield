@@ -34,5 +34,21 @@ class AppSettingsRecoveryTests(unittest.TestCase):
         self.assertGreaterEqual(len(settings.warnings), 4)
 
 
+    def test_notification_and_locale_preferences_load(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            database.set_settings(
+                {
+                    "desktop_notifications": "false",
+                    "locale": "en",
+                }
+            )
+
+            settings = load_app_settings(database)
+
+        self.assertFalse(settings.desktop_notifications)
+        self.assertEqual(settings.locale, "en")
+
+
 if __name__ == "__main__":
     unittest.main()

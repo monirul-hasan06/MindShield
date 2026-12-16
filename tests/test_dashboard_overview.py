@@ -1,6 +1,7 @@
 import unittest
 
 from src.gui.dashboard_view import weekly_chart_points
+from src.gui.digital_wellbeing_view import app_usage_category
 
 
 class WeeklyChartTests(unittest.TestCase):
@@ -19,6 +20,16 @@ class WeeklyChartTests(unittest.TestCase):
     def test_series_must_cover_seven_days(self) -> None:
         with self.assertRaises(ValueError):
             weekly_chart_points([0, 0, 0], 280, 120)
+
+
+class AppUsageCategoryTests(unittest.TestCase):
+    def test_productive_and_entertainment_categories(self) -> None:
+        self.assertEqual(app_usage_category("Code.exe"), "Productive")
+        self.assertEqual(
+            app_usage_category("chrome.exe"),
+            "Entertainment / social",
+        )
+        self.assertEqual(app_usage_category("explorer.exe"), "Other")
 
 
 if __name__ == "__main__":

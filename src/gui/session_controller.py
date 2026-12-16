@@ -59,6 +59,14 @@ def play_break_chime(enabled: bool, *, ending: bool) -> None:
 class SessionControllerMixin:
     """Focus timer, breaks, and activity recording."""
 
+    def _notify_desktop(self, title: str, message: str) -> None:
+        """Send an optional tray notification without blocking timer callbacks."""
+        if not getattr(self, "_desktop_notifications", True):
+            return
+        tray_manager = getattr(self, "tray_manager", None)
+        if tray_manager is not None:
+            self.after(0, tray_manager.notify, title, message)
+
     def _persist_session_checkpoint(self) -> None:
         """Persist enough state to recover a work or break session after restart."""
         if self._closing:
@@ -376,6 +384,14 @@ class SessionControllerMixin:
 
     def _finish_break(self, completed: bool) -> None:
         self.window_tracker.set_manual_break(False)
+        notify_desktop = getattr(self, "_notify_desktop", None)
+        if callable(notify_desktop):
+            notify_desktop(
+                "MindShield",
+                "Break completed. Time to resume focus."
+                if completed
+                else "Break ended. Ready when you are.",
+            )
         if (
             not self._closing
             and self._work_started
@@ -412,6 +428,12 @@ class SessionControllerMixin:
     def _on_break_start(self) -> None:
         self.window_tracker.set_manual_break(True)
         break_type = "manual" if self._manual_break_active else "scheduled"
+        notify_desktop = getattr(self, "_notify_desktop", None)
+        if callable(notify_desktop):
+            notify_desktop(
+                "MindShield break",
+                "Your break has started.",
+            )
         break_seconds = (
             self.timer_manager.remaining_sec
             if self._manual_break_active

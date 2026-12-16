@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from src.database.db_handler import DatabaseHandler
+from src.core.localization import DEFAULT_LOCALE, SUPPORTED_LOCALES
 from src.gui.overlay_window import OverlayWindow
 from src.gui.theme import APPEARANCE_MODES, TEXT_SIZE_SCALING
 
@@ -32,6 +33,8 @@ class AppSettings:
     appearance_mode: str = "dark"
     text_size: str = "Default"
     reduced_motion: bool = False
+    desktop_notifications: bool = True
+    locale: str = "en"
     warnings: list[str] = field(default_factory=list)
 
 
@@ -117,6 +120,16 @@ def load_app_settings(database: DatabaseHandler) -> AppSettings:
     )
     settings.reduced_motion = _bool_setting(
         database, "reduced_motion", False, warnings
+    )
+    settings.desktop_notifications = _bool_setting(
+        database, "desktop_notifications", True, warnings
+    )
+    settings.locale = _choice(
+        database,
+        "locale",
+        frozenset(SUPPORTED_LOCALES),
+        DEFAULT_LOCALE,
+        warnings,
     )
     settings.warnings = warnings
     return settings

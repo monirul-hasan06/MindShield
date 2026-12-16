@@ -1675,6 +1675,49 @@ class DatabaseHandler:
             )
         return len(records)
 
+    def export_break_history_csv(self, file_path: str | Path) -> int:
+        """Export this month's break history to a local CSV file."""
+        records = self.list_monthly_breaks()
+        with Path(file_path).open("w", encoding="utf-8-sig", newline="") as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(
+                ("Date", "Start time", "Duration (seconds)", "Work zone", "Status", "Type")
+            )
+            for record in records:
+                status = "Completed" if record.completed else "Ended early"
+                writer.writerow(
+                    (
+                        record.date,
+                        record.started_at,
+                        record.duration_seconds,
+                        record.work_zone,
+                        status,
+                        record.break_type,
+                    )
+                )
+        return len(records)
+
+    def export_app_usage_csv(self, file_path: str | Path, usage_date: date) -> int:
+        """Export one day's application usage summary to a local CSV file."""
+        if not isinstance(usage_date, date) or isinstance(usage_date, datetime):
+            raise TypeError("usage_date must be a date")
+        records = self.get_app_usage(usage_date)
+        with Path(file_path).open("w", encoding="utf-8-sig", newline="") as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(
+                ("Date", "Application", "Executable", "Duration (seconds)")
+            )
+            for record in records:
+                writer.writerow(
+                    (
+                        usage_date.isoformat(),
+                        record.app_name,
+                        record.executable_path,
+                        record.duration_seconds,
+                    )
+                )
+        return len(records)
+
     def log_session(self, duration_mins: int, work_zone: str) -> None:
         """Store a completed session."""
         if (

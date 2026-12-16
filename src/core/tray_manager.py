@@ -53,6 +53,8 @@ class TrayManager:
         self,
         app_instance: TrayWindow,
         on_meeting_mode: Callable[[], None] | None = None,
+        on_toggle_pause: Callable[[], None] | None = None,
+        on_stop: Callable[[], None] | None = None,
         on_exit: Callable[[], None] | None = None,
     ) -> None:
         self.app_instance = app_instance
@@ -60,6 +62,10 @@ class TrayManager:
         self.on_meeting_mode = on_meeting_mode or getattr(
             app_instance, "_start_meeting_break", None
         )
+        self.on_toggle_pause = on_toggle_pause or getattr(
+            app_instance, "_toggle_work_pause", None
+        )
+        self.on_stop = on_stop or getattr(app_instance, "_stop_work", None)
         self.on_exit = on_exit or app_instance.destroy
         self._icon = pystray.Icon(
             "MindShield",
@@ -71,6 +77,16 @@ class TrayManager:
                     "Pause / Meeting Mode (saved duration)",
                     self._meeting_mode,
                     enabled=self.on_meeting_mode is not None,
+                ),
+                pystray.MenuItem(
+                    "Pause / Resume",
+                    self._toggle_pause,
+                    enabled=self.on_toggle_pause is not None,
+                ),
+                pystray.MenuItem(
+                    "Stop Work",
+                    self._stop_work,
+                    enabled=self.on_stop is not None,
                 ),
                 pystray.MenuItem("Exit", self._exit),
             ),
@@ -153,6 +169,15 @@ class TrayManager:
         del _args
         self.show_from_tray()
 
+    def notify(self, title: str, message: str) -> None:
+        """Show a platform tray notification when the tray backend supports it."""
+        if not isinstance(title, str) or not isinstance(message, str):
+            raise TypeError("notification title and message must be text")
+        try:
+            self._icon.notify(message, title)
+        except (AttributeError, RuntimeError, OSError):
+            return
+
     def _restore_window(self) -> None:
         self.window.deiconify()
         self.window.lift()
@@ -162,6 +187,16 @@ class TrayManager:
         del _args
         if self.on_meeting_mode is not None:
             self._dispatch_to_window(self.on_meeting_mode)
+
+    def _toggle_pause(self, *_args: Any) -> None:
+        del _args
+        if self.on_toggle_pause is not None:
+            self._dispatch_to_window(self.on_toggle_pause)
+
+    def _stop_work(self, *_args: Any) -> None:
+        del _args
+        if self.on_stop is not None:
+            self._dispatch_to_window(self.on_stop)
 
     def _exit(self, *_args: Any) -> None:
         del _args
