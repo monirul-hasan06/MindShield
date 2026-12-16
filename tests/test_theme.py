@@ -1,6 +1,12 @@
 import unittest
 
-from src.gui.theme import COLORS
+from src.gui.theme import (
+    COLORS,
+    CORNER_RADIUS,
+    MIN_CONTROL_HEIGHT,
+    MOTION_MS,
+    SPACING,
+)
 
 
 def _relative_luminance(color: str) -> float:
@@ -65,6 +71,15 @@ class LightThemeTests(unittest.TestCase):
                         ),
                         4.5,
                     )
+
+
+class DesignSystemTests(unittest.TestCase):
+    def test_spacing_radius_motion_and_touch_targets_are_defined(self) -> None:
+        self.assertGreater(SPACING["xs"], 0)
+        self.assertEqual(CORNER_RADIUS["card"], 20)
+        self.assertGreaterEqual(MIN_CONTROL_HEIGHT, 40)
+        self.assertLess(MOTION_MS["control"], MOTION_MS["transition"])
+        self.assertLess(MOTION_MS["transition"], MOTION_MS["onboarding"])
 
 
 if __name__ == "__main__":

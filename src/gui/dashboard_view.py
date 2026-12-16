@@ -24,7 +24,14 @@ from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import glass_frame, themed_button, themed_option_menu
+from src.gui.themed_controls import (
+    apply_accessible_focus,
+    glass_frame,
+    section_header,
+    status_chip,
+    themed_button,
+    themed_option_menu,
+)
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -134,12 +141,7 @@ class DashboardMixin:
             text_color=COLORS["text_primary"],
         )
         self.greeting_label.pack(anchor="w", pady=(2, 0))
-        self.phase_label = ctk.CTkLabel(
-            header,
-            text="FOCUS SESSION",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=COLORS["highlight"],
-        )
+        self.phase_label = status_chip(header, "FOCUS SESSION")
         self.phase_label.pack(anchor="w", pady=(4, 0))
         summary = ctk.CTkFrame(header, fg_color="transparent")
         summary.pack(fill="x", pady=(12, 2))
@@ -206,6 +208,7 @@ class DashboardMixin:
         )
         self.focus_duration_entry.insert(0, str(self._work_interval_minutes))
         self.focus_duration_entry.pack(side="left", padx=4)
+        apply_accessible_focus(self.focus_duration_entry)
         ctk.CTkLabel(
             focus_duration_row,
             text="minutes (1-240)",
@@ -353,17 +356,19 @@ class DashboardMixin:
         zone_card.grid(
             row=3, column=0, columnspan=2, sticky="ew", padx=20, pady=(8, 20)
         )
-        ctk.CTkLabel(
+        workspace_header = section_header(
             zone_card,
-            text="Focus workspace",
-            font=ctk.CTkFont(size=18, weight="bold"),
-            text_color=COLORS["text_primary"],
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(
-            zone_card,
-            text="Match a title, app, path, Explorer folder, or browser URL.",
-            text_color=COLORS["text_muted"],
-        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 8))
+            "Focus workspace",
+            "Match a title, app, path, Explorer folder, or browser URL.",
+        )
+        workspace_header.grid(
+            row=0,
+            column=0,
+            columnspan=2,
+            sticky="ew",
+            padx=18,
+            pady=(16, 8),
+        )
         self._loading_presets = True
         self._focus_presets = []
         self.focus_preset_menu = themed_option_menu(

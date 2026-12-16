@@ -4,7 +4,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from src.gui.theme import COLORS
+from src.gui.theme import COLORS, CORNER_RADIUS, MIN_CONTROL_HEIGHT
 from src.gui.animation import AnimationRunner
 
 
@@ -17,6 +17,102 @@ def glass_frame(master: Any, **kwargs: Any) -> ctk.CTkFrame:
     return ctk.CTkFrame(master, **kwargs)
 
 
+def apply_accessible_focus(widget: Any) -> Any:
+    """Add a visible keyboard-focus border while preserving the widget's normal border."""
+    try:
+        normal_border = widget.cget("border_color")
+    except (AttributeError, ValueError):
+        normal_border = COLORS["glass_border"]
+    try:
+        normal_border_width = int(widget.cget("border_width"))
+    except (AttributeError, TypeError, ValueError):
+        normal_border_width = 1
+
+    def focus_in(_event: Any) -> None:
+        try:
+            widget.configure(
+                border_width=2,
+                border_color=COLORS["accent_hover"],
+            )
+        except (AttributeError, ValueError):
+            return
+
+    def focus_out(_event: Any) -> None:
+        try:
+            widget.configure(
+                border_width=normal_border_width,
+                border_color=normal_border,
+            )
+        except (AttributeError, ValueError):
+            return
+
+    try:
+        widget.bind("<FocusIn>", focus_in, add="+")
+        widget.bind("<FocusOut>", focus_out, add="+")
+    except (AttributeError, ValueError):
+        return widget
+    return widget
+
+
+def section_header(
+    master: Any,
+    title: str,
+    description: str | None = None,
+) -> ctk.CTkFrame:
+    """Create a consistent heading and optional supporting description."""
+    header = ctk.CTkFrame(master, fg_color="transparent")
+    ctk.CTkLabel(
+        header,
+        text=title,
+        font=ctk.CTkFont(size=18, weight="bold"),
+        text_color=COLORS["text_primary"],
+    ).pack(anchor="w")
+    if description:
+        ctk.CTkLabel(
+            header,
+            text=description,
+            text_color=COLORS["text_muted"],
+            wraplength=640,
+            justify="left",
+        ).pack(anchor="w", pady=(4, 0))
+    return header
+
+
+def status_chip(master: Any, text: str) -> ctk.CTkLabel:
+    """Create a compact non-color-dependent status label."""
+    return ctk.CTkLabel(
+        master,
+        text=text,
+        fg_color=COLORS["segment_selected"],
+        text_color=COLORS["text_on_accent"],
+        corner_radius=CORNER_RADIUS["button"],
+        font=ctk.CTkFont(size=12, weight="bold"),
+        padx=10,
+        pady=4,
+    )
+
+
+def apply_accessible_focus_tree(root: Any) -> None:
+    """Apply keyboard focus indicators to interactive widgets below a root."""
+    from tkinter import Misc
+
+    if isinstance(
+        root,
+        (
+            ctk.CTkEntry,
+            ctk.CTkOptionMenu,
+            ctk.CTkButton,
+            ctk.CTkSwitch,
+            ctk.CTkCheckBox,
+        ),
+    ):
+        apply_accessible_focus(root)
+    if not isinstance(root, Misc):
+        return
+    for child in root.winfo_children():
+        apply_accessible_focus_tree(child)
+
+
 def themed_button(master: Any, **kwargs: Any) -> ctk.CTkButton:
     foreground = kwargs.get("fg_color", COLORS["accent"])
     filled = foreground in (COLORS["accent"], COLORS["hero"], COLORS["break_card"])
@@ -24,22 +120,25 @@ def themed_button(master: Any, **kwargs: Any) -> ctk.CTkButton:
         "text_color",
         COLORS["text_on_accent"] if filled else COLORS["text_primary"],
     )
-    kwargs.setdefault("corner_radius", 16)
+    kwargs.setdefault("corner_radius", CORNER_RADIUS["button"])
+    kwargs.setdefault("height", MIN_CONTROL_HEIGHT)
     kwargs.setdefault("text_color_disabled", COLORS["text_secondary"])
     if not filled:
         kwargs.setdefault("border_width", 1)
         kwargs.setdefault("border_color", COLORS["glass_border"])
-    return AnimatedButton(master, **kwargs)
+    button = AnimatedButton(master, **kwargs)
+    return apply_accessible_focus(button)
 
 
 def themed_option_menu(master: Any, **kwargs: Any) -> ctk.CTkOptionMenu:
-    kwargs.setdefault("corner_radius", 12)
+    kwargs.setdefault("corner_radius", CORNER_RADIUS["control"])
     kwargs.setdefault("text_color", COLORS["text_primary"])
     kwargs.setdefault("dropdown_fg_color", COLORS["card_background"])
     kwargs.setdefault("dropdown_text_color", COLORS["text_primary"])
     kwargs.setdefault("dropdown_hover_color", COLORS["control_hover"])
     kwargs.setdefault("text_color_disabled", COLORS["text_secondary"])
-    return ctk.CTkOptionMenu(master, **kwargs)
+    menu = ctk.CTkOptionMenu(master, **kwargs)
+    return apply_accessible_focus(menu)
 
 
 def animate_progress_bar(

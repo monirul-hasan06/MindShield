@@ -28,6 +28,7 @@ from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
 from src.gui.themed_controls import (
     animated_switch,
     glass_frame,
+    section_header,
     themed_button,
     themed_option_menu,
 )
@@ -984,23 +985,22 @@ class SettingsMixin:
 
         interval_card = glass_frame(tab)
         interval_card.grid(row=0, column=0, sticky="ew", padx=24, pady=24)
-        ctk.CTkLabel(
+        interval_header = section_header(
             interval_card,
-            text="Focus & eye-care schedule",
-            font=ctk.CTkFont(size=18, weight="bold"),
-            text_color=COLORS["text_primary"],
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(18, 14))
-
-        ctk.CTkLabel(
-            interval_card,
-            text=(
+            "Focus & eye-care schedule",
+            (
                 "The focus interval also sets when the automatic eye-care break "
                 "starts. Set the break length separately."
             ),
-            justify="left",
-            wraplength=560,
-            text_color=COLORS["text_muted"],
-        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 8))
+        )
+        interval_header.grid(
+            row=0,
+            column=0,
+            columnspan=2,
+            sticky="ew",
+            padx=18,
+            pady=(18, 10),
+        )
 
         ctk.CTkLabel(
             interval_card,

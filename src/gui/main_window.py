@@ -32,7 +32,12 @@ from src.gui.session_controller import SessionControllerMixin
 from src.gui.settings_view import SettingsMixin
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING, install_glass_theme
-from src.gui.themed_controls import AnimatedButton, glass_frame, themed_option_menu
+from src.gui.themed_controls import (
+    AnimatedButton,
+    apply_accessible_focus_tree,
+    glass_frame,
+    themed_option_menu,
+)
 from src.gui.window_effects import apply_glass_material
 from src.gui.user_text import (
     get_next_greeting_change,
@@ -520,6 +525,7 @@ class MainWindow(
         self._build_social_blocking()
         self._build_app_block()
         self._build_settings()
+        apply_accessible_focus_tree(self)
         self._apply_glass_material()
         self.after(80, self._apply_glass_material)
         self.app_usage_tracker.start()

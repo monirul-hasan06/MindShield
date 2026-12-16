@@ -11,7 +11,11 @@ import customtkinter as ctk
 
 from src.gui.monitor_bounds import foreground_monitor_bounds, overlay_geometry
 from src.gui.theme import COLORS
-from src.gui.themed_controls import glass_frame, themed_button
+from src.gui.themed_controls import (
+    apply_accessible_focus,
+    glass_frame,
+    themed_button,
+)
 
 
 class OverlayWindow(ctk.CTkToplevel):
@@ -113,6 +117,9 @@ class OverlayWindow(ctk.CTkToplevel):
             hover_color=COLORS["accent_hover"],
         )
         self.return_button.pack(side="left", expand=True, fill="x", padx=(8, 0))
+        apply_accessible_focus(self.pause_button)
+        apply_accessible_focus(self.return_button)
+        self.after(20, self.pause_button.focus_set)
 
         self._fade_in()
         self._update_countdown()
