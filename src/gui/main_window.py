@@ -25,6 +25,7 @@ from src.gui.analytics_view import AnalyticsMixin
 from src.gui.app_settings import load_app_settings
 from src.gui.dashboard_view import DashboardMixin
 from src.gui.digital_wellbeing_view import DigitalWellbeingMixin
+from src.gui.eye_features_view import EyeFeaturesMixin
 from src.gui.focus_guard_view import FocusGuardMixin
 from src.gui.onboarding_view import OnboardingMixin
 from src.gui.overlay_window import OverlayWindow
@@ -100,6 +101,7 @@ class MainWindow(
     DashboardMixin,
     AnalyticsMixin,
     DigitalWellbeingMixin,
+    EyeFeaturesMixin,
     SettingsMixin,
     WorkZoneEditorMixin,
     FocusGuardMixin,
@@ -458,6 +460,7 @@ class MainWindow(
             ("Dashboard", "Today"),
             ("Profile & Analytics", "Insights"),
             ("Digital Wellbeing", "Wellbeing"),
+            ("Eye Features", "Eye care"),
             ("Social Blocking", "Web rules"),
             ("App Block", "App rules"),
             ("Settings", "Settings"),
@@ -514,6 +517,7 @@ class MainWindow(
         self.dashboard_tab = pages["Dashboard"]
         self.analytics_tab = pages["Profile & Analytics"]
         self.digital_wellbeing_tab = pages["Digital Wellbeing"]
+        self.eye_features_tab = pages["Eye Features"]
         self.social_blocking_tab = pages["Social Blocking"]
         self.app_block_tab = pages["App Block"]
         self.settings_tab = pages["Settings"]
@@ -531,6 +535,7 @@ class MainWindow(
         self._build_dashboard()
         self._build_analytics()
         self._build_digital_wellbeing()
+        self._build_eye_features()
         self._build_social_blocking()
         self._build_app_block()
         self._build_settings()

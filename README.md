@@ -49,6 +49,7 @@ The output is `dist\MindShield`. Compile `MindShield.iss` with Inno Setup 6 to c
 
 - Work-zone profiles can match window titles, process names, executable paths, browser URLs, and Explorer folder paths where Windows exposes them through accessibility controls. Each rule is either a substring (**Contains**) or a whole word/path segment (**Whole word**). Existing rules stay substring matches.
 - Dashboard, Profile & Analytics, Settings, onboarding, and nested rule lists support eased vertical scrolling with the mouse wheel/touchpad, click-and-drag, or Page Up/Page Down/Home/End keys.
+- Eye Features has its own sidebar page for configuring eye-care timing, reminder style, and the 20-20-20 guidance.
 - Distraction suppression is optional and disabled by default.
 - Set the focus and automatic eye-care interval from 1 to 240 minutes on the Dashboard or in Settings. The eye-care break length is separately adjustable in seconds. Starting work with a custom Dashboard interval saves it as the next default.
 - The optional focus guard uses a selected `.exe` as the work app. It minimizes other applications and can also minimize matching blocked windows within the selected app. It is reversible: pausing or stopping releases the guard, and breaks temporarily suspend it. When a break ends, MindShield activates or relaunches the selected app.
