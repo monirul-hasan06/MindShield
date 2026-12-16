@@ -33,7 +33,6 @@ from src.gui.settings_view import SettingsMixin
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING, install_glass_theme
 from src.gui.themed_controls import (
-    AnimatedButton,
     apply_accessible_focus_tree,
     glass_frame,
     themed_option_menu,
@@ -457,7 +456,7 @@ class MainWindow(
         nav_holder = ctk.CTkFrame(sidebar, fg_color="transparent")
         nav_holder.grid(row=2, column=0, sticky="new", padx=10)
         for name, label in nav_names:
-            button = AnimatedButton(
+            button = ctk.CTkButton(
                 nav_holder,
                 text=label,
                 anchor="w",
