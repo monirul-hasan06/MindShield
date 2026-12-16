@@ -463,6 +463,13 @@ class DashboardMixin:
         canvas = getattr(self, "week_chart", None)
         if canvas is None:
             return
+        previous_animation = getattr(self, "_week_chart_animation_after_id", None)
+        if previous_animation is not None:
+            try:
+                self.after_cancel(previous_animation)
+            except tk.TclError:
+                pass
+            self._week_chart_animation_after_id = None
         width = canvas.winfo_width()
         height = canvas.winfo_height()
         canvas.delete("all")
@@ -470,9 +477,6 @@ class DashboardMixin:
             return
         totals = [seconds for _, seconds in self._overview_week]
         points = weekly_chart_points(totals, width, height)
-        if len(points) > 1:
-            flat = [coord for point in points for coord in point]
-            canvas.create_line(*flat, fill="#ffffff", width=2, smooth=False)
         for (day, seconds), (x, y) in zip(self._overview_week, points, strict=True):
             canvas.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#ffffff", outline="")
             weekday = date.fromisoformat(day).strftime("%a")
@@ -490,6 +494,33 @@ class DashboardMixin:
                 fill="#ffffff",
                 font=("Segoe UI", 9),
             )
+
+        if len(points) <= 1:
+            return
+        line = canvas.create_line(
+            points[0][0],
+            points[0][1],
+            points[1][0],
+            points[1][1],
+            fill="#ffffff",
+            width=2,
+            smooth=False,
+        )
+        if self._reduced_motion:
+            canvas.coords(line, *[coord for point in points for coord in point])
+            return
+
+        def reveal(next_point: int = 2) -> None:
+            if not canvas.winfo_exists():
+                self._week_chart_animation_after_id = None
+                return
+            canvas.coords(line, *[coord for point in points[:next_point] for coord in point])
+            if next_point >= len(points):
+                self._week_chart_animation_after_id = None
+                return
+            self._week_chart_animation_after_id = self.after(45, reveal, next_point + 1)
+
+        self._week_chart_animation_after_id = self.after(45, reveal)
 
     def _refresh_workspace_summary(self) -> None:
         profile = self._active_work_zone_profile

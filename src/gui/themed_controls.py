@@ -1,5 +1,6 @@
 """Theme-aware constructors for interactive controls."""
 
+import time
 from typing import Any
 
 import customtkinter as ctk
@@ -39,6 +40,45 @@ def themed_option_menu(master: Any, **kwargs: Any) -> ctk.CTkOptionMenu:
     kwargs.setdefault("dropdown_hover_color", COLORS["control_hover"])
     kwargs.setdefault("text_color_disabled", COLORS["text_secondary"])
     return ctk.CTkOptionMenu(master, **kwargs)
+
+
+def animate_progress_bar(
+    progress_bar: Any,
+    target: float,
+    host: Any,
+    reduced_motion: bool = False,
+) -> None:
+    """Ease a progress bar to a new value and cancel its previous animation."""
+    target = min(1.0, max(0.0, target))
+    previous = getattr(progress_bar, "_mindshield_progress_after_id", None)
+    if previous is not None:
+        try:
+            host.after_cancel(previous)
+        except Exception:
+            pass
+        progress_bar._mindshield_progress_after_id = None
+
+    if reduced_motion:
+        progress_bar.set(target)
+        return
+
+    start = float(progress_bar.get())
+    started_at = time.monotonic()
+
+    def advance() -> None:
+        if not progress_bar.winfo_exists():
+            progress_bar._mindshield_progress_after_id = None
+            return
+        progress = min(1.0, (time.monotonic() - started_at) / 0.24)
+        eased = 1 - (1 - progress) ** 3
+        progress_bar.set(start + (target - start) * eased)
+        if progress >= 1.0:
+            progress_bar.set(target)
+            progress_bar._mindshield_progress_after_id = None
+            return
+        progress_bar._mindshield_progress_after_id = host.after(16, advance)
+
+    advance()
 
 
 class _AnimatedToggleFeedback:

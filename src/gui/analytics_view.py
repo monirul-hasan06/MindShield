@@ -23,7 +23,12 @@ from src.database.db_handler import DatabaseHandler, WorkZoneProfile
 from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import glass_frame, themed_button, themed_option_menu
+from src.gui.themed_controls import (
+    animate_progress_bar,
+    glass_frame,
+    themed_button,
+    themed_option_menu,
+)
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -140,8 +145,11 @@ class AnalyticsMixin:
         self.productivity_break_label.configure(
             text=f"Breaks: {self._format_tracked_duration(break_seconds)}"
         )
-        self.productivity_progress.set(
-            work_seconds / total_seconds if total_seconds else 0
+        animate_progress_bar(
+            self.productivity_progress,
+            work_seconds / total_seconds if total_seconds else 0,
+            self,
+            self._reduced_motion,
         )
         if not total_seconds:
             ratio = "Work/break ratio: no tracked time"
@@ -171,8 +179,11 @@ class AnalyticsMixin:
             text=self._format_tracked_duration(today_seconds)
         )
         self.streak_label.configure(text=f"{streak} day{'s' if streak != 1 else ''}")
-        self.daily_goal_progress.set(
-            min(1.0, today_seconds / daily_goal_seconds) if daily_goal_seconds else 0
+        animate_progress_bar(
+            self.daily_goal_progress,
+            min(1.0, today_seconds / daily_goal_seconds) if daily_goal_seconds else 0,
+            self,
+            self._reduced_motion,
         )
         self.daily_goal_summary_label.configure(
             text=(
@@ -194,8 +205,11 @@ class AnalyticsMixin:
             )
         else:
             self.break_compliance_label.configure(text="No breaks yet")
-        self.weekly_progress.set(
-            min(1.0, weekly_seconds / weekly_goal_seconds) if weekly_goal_seconds else 0
+        animate_progress_bar(
+            self.weekly_progress,
+            min(1.0, weekly_seconds / weekly_goal_seconds) if weekly_goal_seconds else 0,
+            self,
+            self._reduced_motion,
         )
         self.weekly_summary_label.configure(
             text=(

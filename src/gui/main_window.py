@@ -532,6 +532,13 @@ class MainWindow(
                     pass
                 self._progress_animation_after_id = None
             self._stop_countdown_pulse()
+            chart_after_id = getattr(self, "_week_chart_animation_after_id", None)
+            if chart_after_id is not None:
+                try:
+                    self.after_cancel(chart_after_id)
+                except tk.TclError:
+                    pass
+                self._week_chart_animation_after_id = None
             self.timer_manager.stop(timeout=1)
             self.window_tracker.stop(timeout=1)
             self.app_usage_tracker.stop(timeout=1)
