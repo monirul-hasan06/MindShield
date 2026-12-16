@@ -25,7 +25,12 @@ from src.gui.overlay_window import OverlayWindow
 from src.gui.swipe_scroll_frame import SwipeScrollableFrame
 from src.gui.dashboard_view import NEW_PRESET_LABEL, PRESET_PROFILE_NONE
 from src.gui.theme import APPEARANCE_MODES, COLORS, TEXT_SIZE_SCALING
-from src.gui.themed_controls import glass_frame, themed_button, themed_option_menu
+from src.gui.themed_controls import (
+    animated_switch,
+    glass_frame,
+    themed_button,
+    themed_option_menu,
+)
 from src.gui.user_text import (
     get_next_greeting_change,
     get_time_of_day_greeting,
@@ -423,7 +428,7 @@ class SettingsMixin:
             row = ctk.CTkFrame(self.app_block_rules_frame, fg_color="transparent")
             row.grid(row=index, column=0, sticky="ew", pady=3)
             row.grid_columnconfigure(1, weight=1)
-            check = ctk.CTkCheckBox(
+            check = animated_switch(
                 row,
                 text="Block",
                 width=76,
@@ -473,7 +478,7 @@ class SettingsMixin:
             wraplength=700,
             text_color=COLORS["text_muted"],
         ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
-        self.app_block_switch = ctk.CTkSwitch(
+        self.app_block_switch = animated_switch(
             card,
             text="Enable desktop app blocking during focus sessions",
             command=self._toggle_app_block,
@@ -730,7 +735,7 @@ class SettingsMixin:
             text_color=COLORS["text_muted"],
         ).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
 
-        self.facebook_video_switch = ctk.CTkSwitch(
+        self.facebook_video_switch = animated_switch(
             card,
             text="Block Facebook videos / Shorts",
             command=self._toggle_content_blockers,
@@ -740,7 +745,7 @@ class SettingsMixin:
             self.facebook_video_switch.select()
         self.facebook_video_switch.grid(row=2, column=0, sticky="w", padx=18, pady=8)
 
-        self.youtube_shorts_switch = ctk.CTkSwitch(
+        self.youtube_shorts_switch = animated_switch(
             card,
             text="Block YouTube Shorts",
             command=self._toggle_content_blockers,
@@ -750,7 +755,7 @@ class SettingsMixin:
             self.youtube_shorts_switch.select()
         self.youtube_shorts_switch.grid(row=3, column=0, sticky="w", padx=18, pady=8)
 
-        self.instagram_reels_switch = ctk.CTkSwitch(
+        self.instagram_reels_switch = animated_switch(
             card,
             text="Block Instagram Reels",
             command=self._toggle_content_blockers,
@@ -926,7 +931,7 @@ class SettingsMixin:
 
         demo_card = glass_frame(tab)
         demo_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 12))
-        self.demo_switch = ctk.CTkSwitch(
+        self.demo_switch = animated_switch(
             demo_card,
             text="Demo Mode (10s/5s)",
             command=self._toggle_demo_mode,
@@ -961,7 +966,7 @@ class SettingsMixin:
         ).grid(row=1, column=0, columnspan=2, sticky="ew", padx=18, pady=(0, 16))
         meeting_card.grid_columnconfigure(0, weight=1)
 
-        self.suppression_switch = ctk.CTkSwitch(
+        self.suppression_switch = animated_switch(
             tab,
             text="Automatically minimize windows outside my work zone",
             command=self._toggle_distraction_suppression,
@@ -1059,7 +1064,7 @@ class SettingsMixin:
         )
         self.text_size_menu.set(self._text_size)
         self.text_size_menu.grid(row=2, column=1, sticky="e", padx=18, pady=(8, 16))
-        self.reduced_motion_switch = ctk.CTkSwitch(
+        self.reduced_motion_switch = animated_switch(
             appearance_card,
             text="Reduce motion",
             command=self._save_reduced_motion,
@@ -1249,7 +1254,7 @@ class SettingsMixin:
             font=ctk.CTkFont(size=18, weight="bold"),
             text_color=COLORS["text_primary"],
         ).grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(16, 8))
-        self.focus_guard_switch = ctk.CTkSwitch(
+        self.focus_guard_switch = animated_switch(
             guard_card,
             text="Keep the selected work app in focus during work",
             command=self._toggle_focus_guard,
