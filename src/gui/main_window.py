@@ -73,12 +73,16 @@ class _SectionNav:
         for key, button in self._buttons.items():
             selected = key == name
             button.configure(
-                fg_color=COLORS["nav_selected"] if selected else "transparent",
+                fg_color=(
+                    COLORS["sidebar_selected"] if selected else "transparent"
+                ),
                 text_color=(
-                    COLORS["nav_selected_text"] if selected else COLORS["sidebar_text"]
+                    COLORS["sidebar_selected_text"]
+                    if selected
+                    else COLORS["sidebar_text"]
                 ),
                 hover_color=(
-                    COLORS["nav_selected_hover"]
+                    COLORS["sidebar_selected_hover"]
                     if selected
                     else COLORS["sidebar_hover"]
                 ),

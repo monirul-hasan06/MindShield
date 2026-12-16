@@ -3,7 +3,29 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from src.gui.main_window import MainWindow, sqlite3 as database_sqlite3
+from src.gui.main_window import MainWindow, _SectionNav, sqlite3 as database_sqlite3
+from src.gui.theme import COLORS
+
+
+class SectionNavTests(unittest.TestCase):
+    def test_selected_sidebar_option_uses_its_own_high_contrast_palette(self) -> None:
+        pages = {"Analytics": Mock(), "Settings": Mock()}
+        buttons = {"Analytics": Mock(), "Settings": Mock()}
+        navigation = _SectionNav(pages, buttons)
+
+        navigation.set("Analytics")
+
+        pages["Analytics"].tkraise.assert_called_once_with()
+        buttons["Analytics"].configure.assert_called_once_with(
+            fg_color=COLORS["sidebar_selected"],
+            text_color=COLORS["sidebar_selected_text"],
+            hover_color=COLORS["sidebar_selected_hover"],
+        )
+        buttons["Settings"].configure.assert_called_once_with(
+            fg_color="transparent",
+            text_color=COLORS["sidebar_text"],
+            hover_color=COLORS["sidebar_hover"],
+        )
 
 
 class EyeCareSettingsTests(unittest.TestCase):

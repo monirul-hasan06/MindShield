@@ -63,6 +63,10 @@ class LightThemeTests(unittest.TestCase):
                     ("text_primary", "segment_selected_hover"),
                     ("text_on_accent", "accent"),
                     ("text_on_accent", "accent_hover"),
+                    ("sidebar_text", "sidebar"),
+                    ("sidebar_text", "sidebar_hover"),
+                    ("sidebar_selected_text", "sidebar_selected"),
+                    ("sidebar_selected_text", "sidebar_selected_hover"),
                 ):
                     self.assertGreaterEqual(
                         _contrast_ratio(
