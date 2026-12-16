@@ -59,6 +59,141 @@ def play_break_chime(enabled: bool, *, ending: bool) -> None:
 class SessionControllerMixin:
     """Focus timer, breaks, and activity recording."""
 
+    def _persist_session_checkpoint(self) -> None:
+        """Persist enough state to recover a work or break session after restart."""
+        if self._closing:
+            return
+        try:
+            snapshot = self.timer_manager.get_session_snapshot()
+            state = str(snapshot["state"])
+            if state == "idle":
+                self.database.clear_session_checkpoint()
+                return
+            manual_break = bool(snapshot["manual_break"])
+            manual_break_duration = (
+                int(snapshot["manual_break_duration_seconds"])
+                if manual_break
+                else 0
+            )
+            if manual_break and manual_break_duration > 0:
+                self._manual_break_duration_seconds = max(
+                    60,
+                    manual_break_duration,
+                )
+            work_started_at = snapshot["work_started_at"]
+            self.database.save_session_checkpoint(
+                state=state,
+                remaining_seconds=int(snapshot["remaining_seconds"]),
+                work_interval_seconds=float(snapshot["work_interval_seconds"]),
+                break_duration_seconds=float(snapshot["break_duration_seconds"]),
+                manual_break_duration_seconds=(
+                    int(round(self._manual_break_duration_seconds))
+                    if manual_break
+                    else 0
+                ),
+                manual_break=manual_break,
+                work_elapsed_seconds=float(snapshot["work_elapsed_seconds"]),
+                work_started_at=(
+                    work_started_at
+                    if isinstance(work_started_at, datetime)
+                    else None
+                ),
+                scheduled_break_id=(
+                    self._scheduled_break_id
+                    if state in ("break", "manual_break", "break_paused")
+                    else None
+                ),
+                work_zone=self.active_work_zone,
+            )
+        except (OSError, sqlite3.Error, RuntimeError, TypeError, ValueError) as error:
+            logger.debug("Could not persist session checkpoint", exc_info=True)
+            self._set_status(
+                f"Could not save session recovery state: {error}",
+                error=True,
+            )
+
+    def _restore_session_checkpoint(self) -> bool:
+        """Restore a checkpoint left by a previous app run."""
+        try:
+            checkpoint = self.database.get_session_checkpoint()
+        except (OSError, sqlite3.Error, TypeError, ValueError) as error:
+            self._set_status(
+                f"Could not load session recovery state: {error}",
+                error=True,
+            )
+            return False
+        if checkpoint is None or checkpoint.state == "idle":
+            return False
+
+        elapsed_since_checkpoint = max(
+            0.0,
+            (datetime.now() - checkpoint.updated_at).total_seconds(),
+        )
+        snapshot = {
+            "state": checkpoint.state,
+            "remaining_seconds": checkpoint.remaining_seconds,
+            "work_interval_seconds": checkpoint.work_interval_seconds,
+            "break_duration_seconds": checkpoint.break_duration_seconds,
+            "manual_break": checkpoint.manual_break,
+            "manual_break_duration_seconds": (
+                checkpoint.manual_break_duration_seconds
+            ),
+            "work_elapsed_seconds": checkpoint.work_elapsed_seconds,
+            "work_started_at": checkpoint.work_started_at,
+        }
+        try:
+            self.timer_manager.restore_session_snapshot(
+                snapshot,
+                elapsed_since_checkpoint_sec=elapsed_since_checkpoint,
+            )
+        except (RuntimeError, TypeError, ValueError) as error:
+            self.database.clear_session_checkpoint()
+            self._set_status(
+                f"Could not recover the previous session: {error}",
+                error=True,
+            )
+            return False
+
+        restored_state = checkpoint.state
+        self._work_started = restored_state != "idle"
+        self._manual_break_active = (
+            checkpoint.manual_break
+            and restored_state in ("manual_break", "break_paused")
+        )
+        self._manual_break_duration_seconds = (
+            checkpoint.manual_break_duration_seconds
+        )
+        self._scheduled_break_id = checkpoint.scheduled_break_id
+        if restored_state in ("work", "paused"):
+            if not self._window_tracking_started:
+                try:
+                    self.window_tracker.start()
+                    self._window_tracking_started = True
+                except RuntimeError as error:
+                    self._report_background_error(
+                        f"Could not resume window monitoring: {error}"
+                    )
+        if self._manual_break_active or restored_state in ("break", "break_paused"):
+            self.window_tracker.set_manual_break(True)
+        else:
+            self.window_tracker.set_manual_break(False)
+
+        if restored_state in ("work", "break", "manual_break"):
+            self.start_button.configure(state="disabled", text="Work in Progress")
+        elif restored_state == "paused":
+            self.start_button.configure(state="disabled", text="Work Paused")
+
+        self.status_label.configure(
+            text="Recovered your interrupted work session."
+            if restored_state in ("work", "paused")
+            else "Recovered your interrupted break."
+        )
+        self._persist_session_checkpoint()
+        if restored_state in ("break", "break_paused") and not checkpoint.manual_break:
+            if not self._closing:
+                self.after(0, self._show_break_overlay)
+        return True
+
     def _on_distraction_detected(self, window_title: str) -> None:
         if not self._closing:
             prefix = (
@@ -229,12 +364,14 @@ class SessionControllerMixin:
         self._work_started = True
         self.start_button.configure(state="disabled", text="Work in Progress")
         self.status_label.configure(text=f"Focusing in {self.active_work_zone}.")
+        self._persist_session_checkpoint()
 
 
     def _on_timer_state_update(self, state: str, _remaining_seconds: int) -> None:
         if self._closing:
             return
         self.after(0, self._display_timer_state, state, _remaining_seconds)
+        self.after(0, self._persist_session_checkpoint)
 
 
     def _finish_break(self, completed: bool) -> None:
@@ -396,6 +533,7 @@ class SessionControllerMixin:
         self._manual_break_duration_seconds = minutes * 60
         self._work_started = True
         self.status_label.configure(text=f"Break started for {minutes} minutes.")
+        self._persist_session_checkpoint()
 
 
     def _stop_work(self) -> None:
@@ -435,6 +573,12 @@ class SessionControllerMixin:
         self._manual_break_active = False
         self._scheduled_break_id = None
         self._close_break_overlay()
+        try:
+            self.database.clear_session_checkpoint()
+        except (OSError, sqlite3.Error, RuntimeError, ValueError) as error:
+            self._report_data_loss(
+                f"Work stopped, but recovery state could not be cleared: {error}"
+            )
         self.status_label.configure(text=status_message)
 
 

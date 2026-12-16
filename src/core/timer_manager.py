@@ -127,6 +127,134 @@ class TimerManager:
                 and self._paused_break_mode == "manual_break"
             )
 
+    def get_session_snapshot(self) -> dict[str, object]:
+        """Return a serializable snapshot of the current timer state."""
+        with self._condition:
+            now = time.monotonic()
+            return {
+                "state": self._mode,
+                "remaining_seconds": self._get_remaining_locked(now),
+                "work_interval_seconds": self._work_interval_sec,
+                "break_duration_seconds": self._break_duration_sec,
+                "manual_break": self.is_on_manual_break,
+                "manual_break_duration_seconds": (
+                    math.ceil(self._break_remaining_when_paused)
+                    if self._mode == "break_paused"
+                    else (
+                        math.ceil(self._deadline - now)
+                        if self._mode == "manual_break"
+                        and self._deadline is not None
+                        else 0
+                    )
+                ),
+                "manual_break_remaining_seconds": (
+                    self._break_remaining_when_paused
+                    if self._mode in ("break_paused", "manual_break")
+                    else (
+                        self._deadline - now
+                        if self._mode == "manual_break" and self._deadline is not None
+                        else 0.0
+                    )
+                ),
+                "work_elapsed_seconds": self._get_work_elapsed_locked(now),
+                "work_started_at": self._work_phase_started_wall,
+            }
+
+    def restore_session_snapshot(
+        self,
+        snapshot: dict[str, object],
+        *,
+        elapsed_since_checkpoint_sec: float = 0.0,
+    ) -> None:
+        """Restore a timer snapshot without replaying phase callbacks."""
+        state = snapshot.get("state")
+        allowed_states = {
+            "idle",
+            "work",
+            "paused",
+            "break",
+            "manual_break",
+            "break_paused",
+        }
+        if state not in allowed_states:
+            raise ValueError(f"Unsupported restored timer state: {state}")
+
+        work_interval = float(snapshot["work_interval_seconds"])
+        break_duration = float(snapshot["break_duration_seconds"])
+        remaining = max(
+            0,
+            int(snapshot["remaining_seconds"]) - max(0, int(elapsed_since_checkpoint_sec)),
+        )
+        work_elapsed = float(snapshot["work_elapsed_seconds"])
+        work_started_at = snapshot.get("work_started_at")
+        manual_break = bool(snapshot.get("manual_break"))
+
+        self._validate_interval("work_interval_sec", work_interval)
+        self._validate_interval("break_duration_sec", break_duration)
+        with self._condition:
+            now = time.monotonic()
+            self._normal_work_interval_sec = work_interval
+            self._normal_break_duration_sec = break_duration
+            if not self._demo_mode:
+                self._work_interval_sec = work_interval
+                self._break_duration_sec = break_duration
+            else:
+                work_interval = self._work_interval_sec
+                break_duration = self._break_duration_sec
+
+            self._mode = str(state)
+            self._deadline = None
+            self._remaining_when_paused = (
+                remaining if remaining > 0 else work_interval
+            )
+            self._break_remaining_when_paused = (
+                remaining if remaining > 0 else break_duration
+            )
+            self._work_elapsed_sec = work_elapsed
+            self._work_phase_started_at = None
+            self._work_phase_started_wall = (
+                work_started_at if isinstance(work_started_at, datetime) else None
+            )
+            self._paused_break_mode = None
+
+            if state == "work":
+                self._remaining_when_paused = remaining
+                self._deadline = now + remaining
+                self._work_elapsed_sec = work_elapsed
+                self._work_phase_started_at = now
+                self._work_phase_started_wall = (
+                    work_started_at
+                    if isinstance(work_started_at, datetime)
+                    else datetime.now()
+                )
+                self._work_elapsed_sec += max(
+                    0.0,
+                    elapsed_since_checkpoint_sec,
+                )
+                self._start_thread_locked()
+            elif state == "paused":
+                self._remaining_when_paused = remaining
+                self._work_elapsed_sec = 0.0
+                self._work_phase_started_at = None
+                self._work_phase_started_wall = None
+            elif state in ("break", "manual_break"):
+                self._deadline = now + remaining
+                self._paused_break_mode = None
+                if state == "manual_break":
+                    self._paused_break_mode = "manual_break"
+                self._start_thread_locked()
+            elif state == "break_paused":
+                self._break_remaining_when_paused = remaining
+                self._paused_break_mode = (
+                    "manual_break" if manual_break else "break"
+                )
+            else:
+                self._mode = "idle"
+                self._remaining_when_paused = work_interval
+                self._break_remaining_when_paused = break_duration
+            self._pending_events.append("state")
+            self._condition.notify_all()
+
     def start_work(self, duration_sec: int | float | None = None) -> None:
         """Start or resume work, optionally setting the preferred focus duration."""
         if duration_sec is not None:

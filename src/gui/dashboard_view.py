@@ -574,6 +574,8 @@ class DashboardMixin:
                     self.preset_profile_menu.set(PRESET_PROFILE_NONE)
         finally:
             self._loading_presets = False
+        if hasattr(self, "schedule_menu"):
+            self._reload_focus_schedules()
 
     def _apply_focus_preset(self, name: str) -> None:
         """Copy a saved routine into the interval fields and active profile."""

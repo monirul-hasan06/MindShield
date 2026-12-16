@@ -198,6 +198,45 @@ class TimerManagerTests(unittest.TestCase):
         finally:
             timer.stop(timeout=2)
 
+    def test_work_session_snapshot_can_be_restored(self) -> None:
+        timer = TimerManager(work_interval_sec=30, break_duration_sec=5)
+        try:
+            timer.start_work(duration_sec=60)
+            time.sleep(0.03)
+            snapshot = timer.get_session_snapshot()
+
+            timer.stop(timeout=2)
+            restored = TimerManager(work_interval_sec=30, break_duration_sec=5)
+            try:
+                restored.restore_session_snapshot(snapshot)
+                self.assertEqual(restored.state, "work")
+                self.assertGreater(restored.remaining_sec, 0)
+                self.assertLessEqual(restored.remaining_sec, 60)
+                self.assertGreater(restored.current_work_elapsed_sec, 0)
+            finally:
+                restored.stop(timeout=2)
+        finally:
+            timer.stop(timeout=2)
+
+    def test_paused_break_snapshot_can_be_restored(self) -> None:
+        timer = TimerManager(work_interval_sec=30, break_duration_sec=5)
+        try:
+            timer.start_manual_break(10)
+            timer.pause_break()
+            snapshot = timer.get_session_snapshot()
+
+            timer.stop(timeout=2)
+            restored = TimerManager(work_interval_sec=30, break_duration_sec=5)
+            try:
+                restored.restore_session_snapshot(snapshot)
+                self.assertEqual(restored.state, "break_paused")
+                self.assertTrue(restored.is_on_manual_break)
+                self.assertGreater(restored.remaining_sec, 0)
+            finally:
+                restored.stop(timeout=2)
+        finally:
+            timer.stop(timeout=2)
+
     def test_callback_failure_is_logged_without_stopping_timer(self) -> None:
         recovered = threading.Event()
         should_fail = True

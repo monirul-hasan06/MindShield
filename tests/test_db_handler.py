@@ -68,6 +68,33 @@ class DatabaseHandlerSettingsTests(unittest.TestCase):
                 [("any", "Study", True)],
             )
 
+    def test_session_checkpoint_round_trips_and_clears(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            started_at = datetime.now()
+
+            database.save_session_checkpoint(
+                state="work",
+                remaining_seconds=245,
+                work_interval_seconds=300,
+                break_duration_seconds=20,
+                work_elapsed_seconds=55,
+                work_started_at=started_at,
+                work_zone="Study",
+            )
+
+            checkpoint = database.get_session_checkpoint()
+            self.assertIsNotNone(checkpoint)
+            assert checkpoint is not None
+            self.assertEqual(checkpoint.state, "work")
+            self.assertEqual(checkpoint.remaining_seconds, 245)
+            self.assertEqual(checkpoint.work_elapsed_seconds, 55)
+            self.assertEqual(checkpoint.work_started_at, started_at.replace(microsecond=0))
+            self.assertEqual(checkpoint.work_zone, "Study")
+
+            database.clear_session_checkpoint()
+            self.assertIsNone(database.get_session_checkpoint())
+
     def test_invalid_setting_input_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
@@ -495,6 +522,40 @@ class DatabaseHandlerSettingsTests(unittest.TestCase):
             self.assertEqual(database.list_focus_presets(), [])
             with self.assertRaises(ValueError):
                 database.delete_focus_preset(saved.id)
+
+    def test_focus_schedules_save_enable_disable_and_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseHandler(Path(temp_dir) / "mindshield.db")
+            preset = database.save_focus_preset("Deep work", 50, 20)
+
+            saved = database.save_focus_schedule(
+                "Morning focus",
+                preset.id,
+                "09:30",
+                "Mon,Wed,Fri",
+                True,
+            )
+            self.assertEqual(saved.start_time, "09:30")
+            self.assertEqual(saved.weekdays, "Mon,Wed,Fri")
+            self.assertTrue(saved.enabled)
+
+            database.set_focus_schedule_enabled(saved.id, False)
+            schedule = database.list_focus_schedules()[0]
+            self.assertFalse(schedule.enabled)
+
+            renamed = database.save_focus_schedule(
+                "Study time",
+                preset.id,
+                "14:15",
+                "Tue,Thu",
+                True,
+                saved.id,
+            )
+            self.assertEqual(renamed.name, "Study time")
+            self.assertEqual(renamed.start_time, "14:15")
+
+            database.delete_focus_schedule(saved.id)
+            self.assertEqual(database.list_focus_schedules(), [])
 
     def test_break_history_separates_completed_and_ended_early(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

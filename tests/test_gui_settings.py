@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -134,6 +135,61 @@ class ReducedMotionSettingsTests(unittest.TestCase):
         window.reduced_motion_switch.deselect.assert_called_once()
         window.dashboard_scroll_frame.set_reduced_motion.assert_not_called()
         window.status_label.configure.assert_called_once()
+
+
+class ScheduledFocusTests(unittest.TestCase):
+    def test_matching_schedule_applies_preset_and_starts_work(self) -> None:
+        schedule = SimpleNamespace(
+            id=7,
+            name="Morning focus",
+            preset_id=3,
+            start_time="09:30",
+            weekdays="Mon,Tue",
+            enabled=True,
+        )
+        preset = SimpleNamespace(
+            id=3,
+            name="Deep work",
+            work_interval_minutes=50,
+            break_duration_seconds=20,
+            work_zone_profile_id=4,
+        )
+        profile = SimpleNamespace(id=4, name="Study")
+        window = SimpleNamespace(
+            timer_manager=SimpleNamespace(state="idle"),
+            database=SimpleNamespace(
+                list_focus_schedules=Mock(return_value=[schedule]),
+                list_focus_presets=Mock(return_value=[preset]),
+            ),
+            _scheduled_start_keys=set(),
+            focus_duration_entry=Mock(),
+            work_interval_entry=Mock(),
+            break_duration_entry=Mock(),
+            _apply_timer_settings=Mock(return_value=True),
+            _work_zone_profiles=[profile],
+            active_work_zone="Focus",
+            _activate_work_zone_profile=Mock(),
+            status_label=Mock(),
+            _start_work=Mock(),
+        )
+
+        fixed_now = datetime(2026, 12, 15, 9, 30)
+        with patch("src.gui.main_window.datetime") as datetime_mock:
+            datetime_mock.now.return_value = fixed_now
+            MainWindow._check_focus_schedules(window)
+
+        window._apply_timer_settings.assert_called_once_with()
+        window._activate_work_zone_profile.assert_called_once_with("Study")
+        window._start_work.assert_called_once_with()
+        self.assertIn("7:2026-12-15 09:30", window._scheduled_start_keys)
+
+    def test_active_timer_does_not_start_a_schedule(self) -> None:
+        window = SimpleNamespace(
+            timer_manager=SimpleNamespace(state="work"),
+            database=SimpleNamespace(),
+        )
+
+        MainWindow._check_focus_schedules(window)
 
 
 class KeyboardShortcutTests(unittest.TestCase):

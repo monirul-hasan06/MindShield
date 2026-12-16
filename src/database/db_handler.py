@@ -116,6 +116,35 @@ class FocusPreset:
     work_zone_profile_id: int | None
 
 
+@dataclass(frozen=True)
+class FocusSchedule:
+    """One enabled or disabled routine that starts at a local time."""
+
+    id: int
+    name: str
+    preset_id: int
+    start_time: str
+    weekdays: str
+    enabled: bool
+
+
+@dataclass(frozen=True)
+class SessionCheckpoint:
+    """Durable state for recovering an interrupted focus or break session."""
+
+    state: str
+    remaining_seconds: int
+    work_interval_seconds: float
+    break_duration_seconds: float
+    manual_break_duration_seconds: int
+    manual_break: bool
+    work_elapsed_seconds: float
+    work_started_at: datetime | None
+    scheduled_break_id: int | None
+    work_zone: str
+    updated_at: datetime
+
+
 class DatabaseHandler:
     """Create and access MindShield's per-user encrypted SQLCipher database."""
 
@@ -126,7 +155,7 @@ class DatabaseHandler:
         {"title", "process", "path", "accessible"}
     )
     MATCH_MODES = frozenset({"contains", "token"})
-    SCHEMA_VERSION = 6
+    SCHEMA_VERSION = 8
     MAX_BACKUP_DATABASE_BYTES = 512 * 1024 * 1024
     EFFECTIVE_WORK_SECONDS_SQL = (
         "CASE WHEN COALESCE(duration_seconds, 0) > 0 "
@@ -458,6 +487,12 @@ class DatabaseHandler:
             if version < 6:
                 self._migrate_to_v6(connection)
                 self._store_schema_version(connection, 6)
+            if version < 7:
+                self._migrate_to_v7(connection)
+                self._store_schema_version(connection, 7)
+            if version < 8:
+                self._migrate_to_v8(connection)
+                self._store_schema_version(connection, 8)
 
     @staticmethod
     def _current_schema_version(connection: sqlite3.Connection) -> int:
@@ -640,6 +675,46 @@ class DatabaseHandler:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_app_usage_daily_date "
             "ON app_usage_daily(date)"
+        )
+
+    @staticmethod
+    def _migrate_to_v7(connection: sqlite3.Connection) -> None:
+        """Store a single encrypted checkpoint for interrupted session recovery."""
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS session_checkpoint (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                state TEXT NOT NULL,
+                remaining_seconds INTEGER NOT NULL,
+                work_interval_seconds REAL NOT NULL,
+                break_duration_seconds REAL NOT NULL,
+                manual_break_duration_seconds INTEGER NOT NULL DEFAULT 0,
+                manual_break INTEGER NOT NULL DEFAULT 0
+                    CHECK (manual_break IN (0, 1)),
+                work_elapsed_seconds REAL NOT NULL DEFAULT 0,
+                work_started_at TEXT,
+                scheduled_break_id INTEGER,
+                work_zone TEXT NOT NULL DEFAULT 'Focus',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+    @staticmethod
+    def _migrate_to_v8(connection: sqlite3.Connection) -> None:
+        """Store named, recurring focus start schedules."""
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS focus_schedules (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                preset_id INTEGER NOT NULL
+                    REFERENCES focus_presets(id) ON DELETE CASCADE,
+                start_time TEXT NOT NULL,
+                weekdays TEXT NOT NULL,
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+            )
+            """
         )
 
     @staticmethod
@@ -961,6 +1036,160 @@ class DatabaseHandler:
             if cursor.rowcount != 1:
                 raise ValueError(f"Focus preset {preset_id} does not exist")
 
+    def list_focus_schedules(self) -> list[FocusSchedule]:
+        """Return named recurring focus schedules."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, name, preset_id, start_time, weekdays, enabled
+                FROM focus_schedules
+                ORDER BY start_time, name COLLATE NOCASE
+                """
+            ).fetchall()
+        return [
+            FocusSchedule(
+                id=int(row["id"]),
+                name=str(row["name"]),
+                preset_id=int(row["preset_id"]),
+                start_time=str(row["start_time"]),
+                weekdays=str(row["weekdays"]),
+                enabled=bool(row["enabled"]),
+            )
+            for row in rows
+        ]
+
+    def save_focus_schedule(
+        self,
+        name: str,
+        preset_id: int,
+        start_time: str,
+        weekdays: str,
+        enabled: bool = True,
+        schedule_id: int | None = None,
+    ) -> FocusSchedule:
+        """Insert or update a recurring focus schedule."""
+        cleaned_name = self._validate_preset_name(name)
+        if isinstance(preset_id, bool) or not isinstance(preset_id, int) or preset_id <= 0:
+            raise ValueError("preset_id must be a positive integer")
+        if not isinstance(start_time, str):
+            raise TypeError("start_time must be text")
+        try:
+            parsed_time = datetime.strptime(start_time.strip(), "%H:%M")
+        except ValueError as error:
+            raise ValueError("start_time must use HH:MM 24-hour format") from error
+        cleaned_time = parsed_time.strftime("%H:%M")
+
+        valid_weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+        selected = [part.strip() for part in weekdays.split(",") if part.strip()]
+        if not selected:
+            raise ValueError("At least one weekday is required")
+        if len(set(selected)) != len(selected) or not set(selected).issubset(valid_weekdays):
+            raise ValueError("weekdays must be comma-separated Mon through Sun values")
+        cleaned_weekdays = ",".join(
+            day for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+            if day in selected
+        )
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean")
+
+        with closing(self._connect()) as connection:
+            preset = connection.execute(
+                "SELECT id FROM focus_presets WHERE id = ?",
+                (preset_id,),
+            ).fetchone()
+            if preset is None:
+                raise ValueError(f"Focus preset {preset_id} does not exist")
+            duplicate = connection.execute(
+                """
+                SELECT id FROM focus_schedules
+                WHERE name = ? COLLATE NOCASE
+                    AND (? IS NULL OR id != ?)
+                """,
+                (cleaned_name, schedule_id, schedule_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise ValueError(f"A focus schedule named {cleaned_name} already exists")
+
+            with connection:
+                if schedule_id is None:
+                    cursor = connection.execute(
+                        """
+                        INSERT INTO focus_schedules
+                            (name, preset_id, start_time, weekdays, enabled)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            cleaned_name,
+                            preset_id,
+                            cleaned_time,
+                            cleaned_weekdays,
+                            1 if enabled else 0,
+                        ),
+                    )
+                    saved_id = int(cursor.lastrowid)
+                else:
+                    cursor = connection.execute(
+                        """
+                        UPDATE focus_schedules
+                        SET name = ?, preset_id = ?, start_time = ?,
+                            weekdays = ?, enabled = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            cleaned_name,
+                            preset_id,
+                            cleaned_time,
+                            cleaned_weekdays,
+                            1 if enabled else 0,
+                            schedule_id,
+                        ),
+                    )
+                    if cursor.rowcount != 1:
+                        raise ValueError(f"Focus schedule {schedule_id} does not exist")
+                    saved_id = schedule_id
+
+            row = connection.execute(
+                """
+                SELECT id, name, preset_id, start_time, weekdays, enabled
+                FROM focus_schedules WHERE id = ?
+                """,
+                (saved_id,),
+            ).fetchone()
+        return FocusSchedule(
+            id=int(row["id"]),
+            name=str(row["name"]),
+            preset_id=int(row["preset_id"]),
+            start_time=str(row["start_time"]),
+            weekdays=str(row["weekdays"]),
+            enabled=bool(row["enabled"]),
+        )
+
+    def set_focus_schedule_enabled(self, schedule_id: int, enabled: bool) -> None:
+        """Enable or disable one recurring focus schedule."""
+        if isinstance(schedule_id, bool) or not isinstance(schedule_id, int) or schedule_id <= 0:
+            raise ValueError("schedule_id must be a positive integer")
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean")
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                "UPDATE focus_schedules SET enabled = ? WHERE id = ?",
+                (1 if enabled else 0, schedule_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError(f"Focus schedule {schedule_id} does not exist")
+
+    def delete_focus_schedule(self, schedule_id: int) -> None:
+        """Remove one recurring focus schedule."""
+        if isinstance(schedule_id, bool) or not isinstance(schedule_id, int) or schedule_id <= 0:
+            raise ValueError("schedule_id must be a positive integer")
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                "DELETE FROM focus_schedules WHERE id = ?",
+                (schedule_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError(f"Focus schedule {schedule_id} does not exist")
+
     @staticmethod
     def _validate_preset_name(name: str) -> str:
         if not isinstance(name, str):
@@ -1052,6 +1281,121 @@ class DatabaseHandler:
                 """,
                 [(key.strip(), value) for key, value in settings.items()],
             )
+
+    def save_session_checkpoint(
+        self,
+        *,
+        state: str,
+        remaining_seconds: int,
+        work_interval_seconds: float,
+        break_duration_seconds: float,
+        manual_break_duration_seconds: int = 0,
+        manual_break: bool = False,
+        work_elapsed_seconds: float = 0.0,
+        work_started_at: datetime | None = None,
+        scheduled_break_id: int | None = None,
+        work_zone: str = "Focus",
+    ) -> None:
+        """Atomically replace the recoverable active-session checkpoint."""
+        allowed_states = {
+            "idle",
+            "work",
+            "paused",
+            "break",
+            "manual_break",
+            "break_paused",
+        }
+        if state not in allowed_states:
+            raise ValueError(f"Unsupported session checkpoint state: {state}")
+        if isinstance(remaining_seconds, bool) or not isinstance(remaining_seconds, int):
+            raise TypeError("remaining_seconds must be an integer")
+        if remaining_seconds < 0:
+            raise ValueError("remaining_seconds must not be negative")
+        if not isinstance(work_zone, str) or not work_zone.strip():
+            raise ValueError("work_zone must be non-empty text")
+
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                """
+                INSERT INTO session_checkpoint (
+                    id, state, remaining_seconds, work_interval_seconds,
+                    break_duration_seconds, manual_break_duration_seconds,
+                    manual_break, work_elapsed_seconds, work_started_at,
+                    scheduled_break_id, work_zone, updated_at
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    state = excluded.state,
+                    remaining_seconds = excluded.remaining_seconds,
+                    work_interval_seconds = excluded.work_interval_seconds,
+                    break_duration_seconds = excluded.break_duration_seconds,
+                    manual_break_duration_seconds = excluded.manual_break_duration_seconds,
+                    manual_break = excluded.manual_break,
+                    work_elapsed_seconds = excluded.work_elapsed_seconds,
+                    work_started_at = excluded.work_started_at,
+                    scheduled_break_id = excluded.scheduled_break_id,
+                    work_zone = excluded.work_zone,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    state,
+                    remaining_seconds,
+                    float(work_interval_seconds),
+                    float(break_duration_seconds),
+                    int(manual_break_duration_seconds),
+                    1 if manual_break else 0,
+                    max(0.0, float(work_elapsed_seconds)),
+                    work_started_at.isoformat(timespec="seconds")
+                    if work_started_at is not None
+                    else None,
+                    scheduled_break_id,
+                    work_zone.strip(),
+                    datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+
+    def get_session_checkpoint(self) -> SessionCheckpoint | None:
+        """Return the most recent recoverable session checkpoint, if any."""
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                """
+                SELECT state, remaining_seconds, work_interval_seconds,
+                    break_duration_seconds, manual_break_duration_seconds,
+                    manual_break, work_elapsed_seconds, work_started_at,
+                    scheduled_break_id, work_zone, updated_at
+                FROM session_checkpoint WHERE id = 1
+                """
+            ).fetchone()
+        if row is None:
+            return None
+
+        work_started_at = (
+            datetime.fromisoformat(row["work_started_at"])
+            if row["work_started_at"]
+            else None
+        )
+        updated_at = datetime.fromisoformat(row["updated_at"])
+        return SessionCheckpoint(
+            state=str(row["state"]),
+            remaining_seconds=int(row["remaining_seconds"]),
+            work_interval_seconds=float(row["work_interval_seconds"]),
+            break_duration_seconds=float(row["break_duration_seconds"]),
+            manual_break_duration_seconds=int(row["manual_break_duration_seconds"]),
+            manual_break=bool(row["manual_break"]),
+            work_elapsed_seconds=float(row["work_elapsed_seconds"]),
+            work_started_at=work_started_at,
+            scheduled_break_id=(
+                int(row["scheduled_break_id"])
+                if row["scheduled_break_id"] is not None
+                else None
+            ),
+            work_zone=str(row["work_zone"]),
+            updated_at=updated_at,
+        )
+
+    def clear_session_checkpoint(self) -> None:
+        """Remove active-session recovery state after a clean stop or exit."""
+        with closing(self._connect()) as connection, connection:
+            connection.execute("DELETE FROM session_checkpoint WHERE id = 1")
 
     def list_work_zone_profiles(self) -> list[WorkZoneProfile]:
         """Return all named work-zone profiles and their rules."""

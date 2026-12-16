@@ -43,6 +43,158 @@ logger = logging.getLogger(__name__)
 class SettingsMixin:
     """Settings tab and preference actions."""
 
+    def _reload_focus_schedules(self) -> None:
+        if not hasattr(self, "schedule_menu"):
+            return
+        try:
+            schedules = self.database.list_focus_schedules()
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(
+                text=f"Could not load focus schedules: {error}"
+            )
+            return
+        self._focus_schedules = schedules
+        names = [schedule.name for schedule in schedules]
+        values = ["New schedule", *names] if names else ["New schedule"]
+        self._loading_schedules = True
+        try:
+            current = self.schedule_menu.get()
+            self.schedule_menu.configure(values=values)
+            if current not in values:
+                self.schedule_menu.set("New schedule")
+            preset_names = [preset.name for preset in self._focus_presets]
+            preset_values = preset_names or ["Choose a preset"]
+            selected_preset = self.schedule_preset_menu.get()
+            self.schedule_preset_menu.configure(values=preset_values)
+            if selected_preset not in preset_values:
+                self.schedule_preset_menu.set(preset_values[0])
+            lines = []
+            for schedule in schedules:
+                preset = next(
+                    (
+                        item
+                        for item in self._focus_presets
+                        if item.id == schedule.preset_id
+                    ),
+                    None,
+                )
+                preset_name = preset.name if preset is not None else "Missing preset"
+                state = "On" if schedule.enabled else "Off"
+                lines.append(
+                    f"{schedule.start_time} · {schedule.weekdays} · "
+                    f"{preset_name} · {state}"
+                )
+            self.schedule_list_label.configure(
+                text="\n".join(lines) if lines else "No scheduled focus sessions."
+            )
+        finally:
+            self._loading_schedules = False
+
+    def _on_schedule_selected(self, name: str) -> None:
+        if getattr(self, "_loading_schedules", False) or name == "New schedule":
+            return
+        schedule = next(
+            (item for item in getattr(self, "_focus_schedules", []) if item.name == name),
+            None,
+        )
+        if schedule is None:
+            return
+        preset = next(
+            (
+                item
+                for item in getattr(self, "_focus_presets", [])
+                if item.id == schedule.preset_id
+            ),
+            None,
+        )
+        self.schedule_name_entry.delete(0, "end")
+        self.schedule_name_entry.insert(0, schedule.name)
+        self.schedule_time_entry.delete(0, "end")
+        self.schedule_time_entry.insert(0, schedule.start_time)
+        self.schedule_weekdays_entry.delete(0, "end")
+        self.schedule_weekdays_entry.insert(0, schedule.weekdays)
+        self.schedule_preset_menu.set(preset.name if preset is not None else "Choose a preset")
+        if schedule.enabled:
+            self.schedule_enabled_switch.select()
+        else:
+            self.schedule_enabled_switch.deselect()
+
+    def _save_focus_schedule(self) -> None:
+        name = self.schedule_name_entry.get().strip()
+        preset_name = self.schedule_preset_menu.get()
+        preset = next(
+            (
+                item
+                for item in getattr(self, "_focus_presets", [])
+                if item.name == preset_name
+            ),
+            None,
+        )
+        if preset is None:
+            self.status_label.configure(
+                text="Choose an existing focus preset for the schedule."
+            )
+            return
+        schedule = next(
+            (
+                item
+                for item in getattr(self, "_focus_schedules", [])
+                if item.name == self.schedule_menu.get()
+            ),
+            None,
+        )
+        enabled = (
+            self.schedule_enabled_switch.get() is True
+            or self.schedule_enabled_switch.get() == 1
+            or self.schedule_enabled_switch.get() == "on"
+        )
+        try:
+            saved = self.database.save_focus_schedule(
+                name,
+                preset.id,
+                self.schedule_time_entry.get(),
+                self.schedule_weekdays_entry.get(),
+                enabled,
+                None if schedule is None else schedule.id,
+            )
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self.status_label.configure(
+                text=f"Could not save focus schedule: {error}"
+            )
+            return
+        self.schedule_menu.set(saved.name)
+        self.schedule_name_entry.delete(0, "end")
+        self.schedule_name_entry.insert(0, saved.name)
+        self._reload_focus_schedules()
+        self.status_label.configure(
+            text=f"Saved focus schedule {saved.name}."
+        )
+
+    def _delete_focus_schedule(self) -> None:
+        schedule = next(
+            (
+                item
+                for item in getattr(self, "_focus_schedules", [])
+                if item.name == self.schedule_menu.get()
+            ),
+            None,
+        )
+        if schedule is None:
+            self.status_label.configure(
+                text="Select a saved schedule before deleting it."
+            )
+            return
+        try:
+            self.database.delete_focus_schedule(schedule.id)
+        except (sqlite3.Error, ValueError) as error:
+            self.status_label.configure(
+                text=f"Could not delete focus schedule: {error}"
+            )
+            return
+        self.schedule_name_entry.delete(0, "end")
+        self._reload_focus_schedules()
+        self.status_label.configure(text="Focus schedule deleted.")
+
     def _toggle_demo_mode(self) -> None:
         enabled = self._demo_mode_enabled()
         try:
@@ -904,8 +1056,117 @@ class SettingsMixin:
         ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
         interval_card.grid_columnconfigure(0, weight=1)
 
+        schedule_card = glass_frame(tab)
+        schedule_card.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 12))
+        schedule_card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            schedule_card,
+            text="Scheduled focus sessions",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=COLORS["text_primary"],
+        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(16, 4))
+        ctk.CTkLabel(
+            schedule_card,
+            text=(
+                "Start a saved preset automatically at a 24-hour time on selected "
+                "weekdays. Weekdays: Mon,Tue,Wed,Thu,Fri,Sat,Sun"
+            ),
+            justify="left",
+            wraplength=560,
+            text_color=COLORS["text_muted"],
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=18, pady=(0, 8))
+        self._loading_schedules = True
+        self.schedule_menu = themed_option_menu(
+            schedule_card,
+            values=["New schedule"],
+            command=self._on_schedule_selected,
+            fg_color=COLORS["control"],
+            button_color=COLORS["control_hover"],
+        )
+        self.schedule_menu.set("New schedule")
+        self.schedule_menu.grid(
+            row=2, column=0, columnspan=2, sticky="ew", padx=18, pady=6
+        )
+        ctk.CTkLabel(
+            schedule_card,
+            text="Schedule name",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=3, column=0, sticky="w", padx=18, pady=6)
+        self.schedule_name_entry = ctk.CTkEntry(schedule_card, width=220)
+        self.schedule_name_entry.grid(row=3, column=1, sticky="e", padx=18, pady=6)
+        ctk.CTkLabel(
+            schedule_card,
+            text="Preset",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=4, column=0, sticky="w", padx=18, pady=6)
+        preset_names = [preset.name for preset in getattr(self, "_focus_presets", [])]
+        self.schedule_preset_menu = themed_option_menu(
+            schedule_card,
+            values=preset_names or ["Choose a preset"],
+            fg_color=COLORS["control"],
+            button_color=COLORS["control_hover"],
+        )
+        self.schedule_preset_menu.set(preset_names[0] if preset_names else "Choose a preset")
+        self.schedule_preset_menu.grid(row=4, column=1, sticky="e", padx=18, pady=6)
+        ctk.CTkLabel(
+            schedule_card,
+            text="Start time",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=5, column=0, sticky="w", padx=18, pady=6)
+        self.schedule_time_entry = ctk.CTkEntry(schedule_card, width=120)
+        self.schedule_time_entry.insert(0, datetime.now().strftime("%H:%M"))
+        self.schedule_time_entry.grid(row=5, column=1, sticky="e", padx=18, pady=6)
+        ctk.CTkLabel(
+            schedule_card,
+            text="Weekdays",
+            text_color=COLORS["text_secondary"],
+        ).grid(row=6, column=0, sticky="w", padx=18, pady=6)
+        self.schedule_weekdays_entry = ctk.CTkEntry(schedule_card, width=220)
+        self.schedule_weekdays_entry.insert(0, "Mon,Tue,Wed,Thu,Fri")
+        self.schedule_weekdays_entry.grid(row=6, column=1, sticky="e", padx=18, pady=6)
+        self.schedule_enabled_switch = animated_switch(
+            schedule_card,
+            text="Enabled",
+            command=None,
+            text_color=COLORS["text_secondary"],
+        )
+        self.schedule_enabled_switch.select()
+        self.schedule_enabled_switch.grid(
+            row=7, column=0, columnspan=2, sticky="w", padx=18, pady=6
+        )
+        schedule_actions = ctk.CTkFrame(schedule_card, fg_color="transparent")
+        schedule_actions.grid(
+            row=8, column=0, columnspan=2, sticky="ew", padx=18, pady=(8, 18)
+        )
+        schedule_actions.grid_columnconfigure((0, 1), weight=1)
+        themed_button(
+            schedule_actions,
+            text="Save Schedule",
+            command=self._save_focus_schedule,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        themed_button(
+            schedule_actions,
+            text="Delete Schedule",
+            command=self._delete_focus_schedule,
+            fg_color=COLORS["control"],
+            hover_color=COLORS["control_hover"],
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self.schedule_list_label = ctk.CTkLabel(
+            schedule_card,
+            text="No scheduled focus sessions.",
+            justify="left",
+            text_color=COLORS["text_muted"],
+        )
+        self.schedule_list_label.grid(
+            row=9, column=0, columnspan=2, sticky="ew", padx=18, pady=(0, 18)
+        )
+        self._loading_schedules = False
+        self._reload_focus_schedules()
+
         goal_card = glass_frame(tab)
-        goal_card.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 12))
+        goal_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             goal_card,
             text="Daily focus goal",
@@ -930,7 +1191,7 @@ class SettingsMixin:
         goal_card.grid_columnconfigure(0, weight=1)
 
         demo_card = glass_frame(tab)
-        demo_card.grid(row=2, column=0, sticky="ew", padx=24, pady=(0, 12))
+        demo_card.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 12))
         self.demo_switch = animated_switch(
             demo_card,
             text="Demo Mode (10s/5s)",
@@ -941,7 +1202,7 @@ class SettingsMixin:
         self.demo_switch.pack(anchor="w", padx=18, pady=18)
 
         meeting_card = glass_frame(tab)
-        meeting_card.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 12))
+        meeting_card.grid(row=4, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             meeting_card,
             text="Pause / meeting mode duration",
@@ -973,10 +1234,10 @@ class SettingsMixin:
         )
         if self._suppress_distractions_enabled:
             self.suppression_switch.select()
-        self.suppression_switch.grid(row=4, column=0, sticky="w", padx=24, pady=12)
+        self.suppression_switch.grid(row=5, column=0, sticky="w", padx=24, pady=12)
 
         overlay_card = glass_frame(tab)
-        overlay_card.grid(row=5, column=0, sticky="ew", padx=24, pady=(0, 16))
+        overlay_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             overlay_card,
             text="Break reminder style",
@@ -1029,7 +1290,7 @@ class SettingsMixin:
         overlay_card.grid_columnconfigure(0, weight=1)
 
         appearance_card = glass_frame(tab)
-        appearance_card.grid(row=6, column=0, sticky="ew", padx=24, pady=(0, 16))
+        appearance_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 16))
         ctk.CTkLabel(
             appearance_card,
             text="Appearance & text size",
@@ -1083,7 +1344,7 @@ class SettingsMixin:
         appearance_card.grid_columnconfigure(0, weight=1)
 
         privacy_card = glass_frame(tab)
-        privacy_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
+        privacy_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 12))
         ctk.CTkLabel(
             privacy_card,
             text="Privacy & local data",
@@ -1143,7 +1404,7 @@ class SettingsMixin:
         privacy_card.grid_columnconfigure((0, 1), weight=1)
 
         profile_card = glass_frame(tab)
-        profile_card.grid(row=7, column=0, sticky="ew", padx=24, pady=(0, 12))
+        profile_card.grid(row=8, column=0, sticky="ew", padx=24, pady=(0, 12))
         profile_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             profile_card,
@@ -1246,7 +1507,7 @@ class SettingsMixin:
         self._load_profile_editor(self._active_work_zone_profile)
 
         guard_card = glass_frame(tab)
-        guard_card.grid(row=9, column=0, sticky="ew", padx=24, pady=(0, 24))
+        guard_card.grid(row=10, column=0, sticky="ew", padx=24, pady=(0, 24))
         guard_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             guard_card,

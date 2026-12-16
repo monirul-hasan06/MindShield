@@ -203,6 +203,9 @@ class MainWindow(
         self._pending_work_segments: list[tuple[int, str, datetime | None]] = []
         self._status_error_until = 0.0
         self._hotkey_listener: GlobalHotkeyListener | None = None
+        self._session_checkpoint_after_id: str | None = None
+        self._schedule_after_id: str | None = None
+        self._scheduled_start_keys: set[str] = set()
 
         self.timer_manager = timer_manager or TimerManager(
             work_interval_sec=self._work_interval_minutes * 60,
@@ -254,6 +257,15 @@ class MainWindow(
         self.tray_manager: TrayManager | None = None
 
         self._build_interface()
+        self._restore_session_checkpoint()
+        self._session_checkpoint_after_id = self.after(
+            5000,
+            self._persist_session_checkpoint_periodically,
+        )
+        self._schedule_after_id = self.after(
+            30000,
+            self._check_focus_schedules_periodically,
+        )
         self._hotkey_listener = GlobalHotkeyListener(
             lambda: self.after(0, self._handle_global_hotkey)
         )
@@ -286,6 +298,84 @@ class MainWindow(
         self.deiconify()
         self.lift()
         self.focus_force()
+
+    def _persist_session_checkpoint_periodically(self) -> None:
+        """Keep recovery state current without relying on a graceful shutdown."""
+        if self._closing:
+            return
+        self._persist_session_checkpoint()
+        self._session_checkpoint_after_id = self.after(
+            5000,
+            self._persist_session_checkpoint_periodically,
+        )
+
+    def _check_focus_schedules_periodically(self) -> None:
+        """Start a matching enabled focus schedule once per minute."""
+        if self._closing:
+            return
+        try:
+            self._check_focus_schedules()
+        finally:
+            self._schedule_after_id = self.after(
+                30000,
+                self._check_focus_schedules_periodically,
+            )
+
+    def _check_focus_schedules(self) -> None:
+        now = datetime.now()
+        if self.timer_manager.state != "idle":
+            return
+        try:
+            schedules = self.database.list_focus_schedules()
+            presets = self.database.list_focus_presets()
+        except (sqlite3.Error, TypeError, ValueError) as error:
+            self._set_status(
+                f"Could not load focus schedules: {error}",
+                error=True,
+            )
+            return
+
+        day = now.strftime("%a")
+        minute_key = now.strftime("%Y-%m-%d %H:%M")
+        for schedule in schedules:
+            if not schedule.enabled or schedule.start_time != now.strftime("%H:%M"):
+                continue
+            if day not in schedule.weekdays.split(","):
+                continue
+            key = f"{schedule.id}:{minute_key}"
+            if key in self._scheduled_start_keys:
+                continue
+            preset = next(
+                (item for item in presets if item.id == schedule.preset_id),
+                None,
+            )
+            if preset is None:
+                continue
+
+            self._scheduled_start_keys.add(key)
+            self.focus_duration_entry.delete(0, "end")
+            self.focus_duration_entry.insert(0, str(preset.work_interval_minutes))
+            self.work_interval_entry.delete(0, "end")
+            self.work_interval_entry.insert(0, str(preset.work_interval_minutes))
+            self.break_duration_entry.delete(0, "end")
+            self.break_duration_entry.insert(0, str(preset.break_duration_seconds))
+            if not self._apply_timer_settings():
+                continue
+            if preset.work_zone_profile_id is not None:
+                profile = next(
+                    (
+                        item
+                        for item in self._work_zone_profiles
+                        if item.id == preset.work_zone_profile_id
+                    ),
+                    None,
+                )
+                if profile is not None and profile.name != self.active_work_zone:
+                    self._activate_work_zone_profile(profile.name)
+            self.status_label.configure(
+                text=f"Scheduled focus started: {schedule.name}"
+            )
+            self._start_work()
 
     def _set_status(self, text: str, *, error: bool = False) -> None:
         """Show a status line. Errors stay up when the timer phase changes."""
@@ -516,6 +606,13 @@ class MainWindow(
             if not self._save_work_before_exit():
                 return
             self._closing = True
+            try:
+                self.database.clear_session_checkpoint()
+            except (OSError, sqlite3.Error, RuntimeError, ValueError):
+                logger.debug(
+                    "Could not clear session checkpoint during shutdown",
+                    exc_info=True,
+                )
             if self._greeting_refresh_after_id is not None:
                 self.after_cancel(self._greeting_refresh_after_id)
                 self._greeting_refresh_after_id = None
@@ -531,6 +628,18 @@ class MainWindow(
                 except tk.TclError:
                     pass
                 self._progress_animation_after_id = None
+            if self._session_checkpoint_after_id is not None:
+                try:
+                    self.after_cancel(self._session_checkpoint_after_id)
+                except tk.TclError:
+                    pass
+                self._session_checkpoint_after_id = None
+            if self._schedule_after_id is not None:
+                try:
+                    self.after_cancel(self._schedule_after_id)
+                except tk.TclError:
+                    pass
+                self._schedule_after_id = None
             self._stop_countdown_pulse()
             chart_after_id = getattr(self, "_week_chart_animation_after_id", None)
             if chart_after_id is not None:
